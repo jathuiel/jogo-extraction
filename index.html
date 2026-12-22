@@ -18,7 +18,9 @@ const cv = document.getElementById('c'), g = cv.getContext('2d');
 
 // Sprites opcionais em sprites/<nome>.png. Sem arquivo, o jogo desenha formas.
 const SPR = {};
-for (const n of ['player_idle','player_crouch','enemy_soldier','enemy_heavy','enemy_turret',
+const PL_FRAMES = ['idle','crouch','crouch_fire','jump','fall','hurt','run0','run1','run2','run3',
+                   'death0','death1','death2','death3','aim_ur','aim_u','aim_dr','aim_d'];
+for (const n of [...PL_FRAMES.map(f => 'player_' + f), 'enemy_soldier','enemy_heavy','enemy_turret',
                  'boss_general','cover_sandbag','cont_bau','cont_mala','cont_caixa','cont_cofre',
                  'pick_spread','pick_mg','title_bg','title_screen','stage2_bg',
                  'dec_ruin_a','dec_ruin_b','dec_tower','dec_pole',
@@ -174,7 +176,7 @@ function loadStage(i) {
   boss = {x:LW-410, y:312, w:96, h:130, hp:30, maxHp:30, armor:3, t:0, cd:1.2, line:2.5,
           burst:0, bt:0, dead:false, dyingT:0, flash:0};
   P.x = 120; P.y = FL-120; P.vx = 0; P.vy = 0; P.ground = false; P.safeX = 120;
-  P.h = 36; P.crouch = false; P.dead = false; P.hp = 4; P.invul = 1.5;
+  P.h = 36; P.crouch = false; P.dead = false; P.hp = 4; P.hurtT = 0; P.invul = 1.5;
 }
 function startGame() {
   P = makePlayer(); ammo = [Infinity, 30, 30, 120]; wi = 0;
@@ -222,12 +224,12 @@ function die() {
 }
 function hurt() {
   if (P.dead || P.invul > 0) return;
-  P.hp--; P.invul = 1.2; shake = 0.15;
+  P.hp--; P.invul = 1.2; P.hurtT = 0.25; shake = 0.15;
   if (activeC) { activeC.prog = 0; activeC = null; busy = false; }
   if (P.hp <= 0) die();
 }
 function respawn() {
-  P.dead = false; P.hp = 4; P.invul = 2; P.vx = 0; P.vy = 0; P.h = 36; P.crouch = false; P.ground = false;
+  P.dead = false; P.hp = 4; P.hurtT = 0; P.invul = 2; P.vx = 0; P.vy = 0; P.h = 36; P.crouch = false; P.ground = false;
   P.x = (bossOn && !boss.dead) ? LW - 700 : (P.safeX ?? 120);
   P.y = FL - 120;
   jumpHeld = false;
@@ -257,6 +259,7 @@ function updPlayer(dt) {
     return;
   }
   if (p.invul > 0) p.invul -= dt;
+  if (p.hurtT > 0) p.hurtT -= dt;
   p.cd -= dt;
   const L = !busy && (K.KeyA || K.ArrowLeft), R = !busy && (K.KeyD || K.ArrowRight);
   const U = K.KeyW || K.ArrowUp,   D = K.KeyS || K.ArrowDown;
@@ -599,19 +602,30 @@ function drawBoss() {
   g.fillRect(b.x-18, b.y+58, 30, 16); g.fillRect(b.x+b.w-12, b.y+58, 30, 16);
 }
 
+// Quadro da animação conforme o estado do jogador.
+function playerFrame(p) {
+  if (p.dead) return 'death' + Math.max(0, Math.min(3, Math.floor((1.6 - p.deathT) / 0.2)));
+  if (p.hurtT > 0) return 'hurt';
+  if (p.crouch) return p.cd > 0 ? 'crouch_fire' : 'crouch';
+  const up = p.ay < -0.3, down = p.ay > 0.3, side = Math.abs(p.ax) > 0.3;
+  if (up) return side ? 'aim_ur' : 'aim_u';
+  if (down) return side ? 'aim_dr' : 'aim_d';
+  if (!p.ground) return p.vy < 0 ? 'jump' : 'fall';
+  if (p.vx) return 'run' + Math.floor(p.x / 24) % 4;
+  return 'idle';
+}
+
 function drawPlayer() {
   const p = P;
-  if (p.dead) return;
-  if (p.invul > 0 && Math.floor(p.invul*12) % 2 === 0) return;
+  if (!p.dead && p.invul > 0 && Math.floor(p.invul*12) % 2 === 0) return;
   const x = p.x, y = p.y, w = p.w, h = p.h;
-  // Sprite desenhado maior que a caixa de colisão. Pés ficam na base da caixa.
-  const SC = 1.5, sw = w*SC, sh = h*SC, spx = x + w/2 - sw/2, spy = y + h - sh;
-  if (!drawSpr(p.crouch ? 'player_crouch' : 'player_idle', spx, spy, sw, sh, p.face < 0)) {
-    g.fillStyle = '#3f6b3a'; g.fillRect(x, y+h*0.35, w, h*0.4);
-    g.fillStyle = '#2d4a2a'; g.fillRect(x+2, y+h*0.72, w-4, h*0.28);
-    g.fillStyle = '#f0c090'; g.beginPath(); g.arc(x+w/2, y+h*0.2, 6.5, 0, 6.3); g.fill();
-    g.fillStyle = '#c0392b'; g.fillRect(x+w/2-7, y+h*0.14, 14, 3);
-  }
+  // Quadros 88x72: pés na base e corpo no centro. A caixa de colisão não muda.
+  if (drawSpr('player_' + playerFrame(p), x + w/2 - 44, y + h - 72, 88, 72, p.face < 0)) return;
+  if (p.dead) return;
+  g.fillStyle = '#3f6b3a'; g.fillRect(x, y+h*0.35, w, h*0.4);
+  g.fillStyle = '#2d4a2a'; g.fillRect(x+2, y+h*0.72, w-4, h*0.28);
+  g.fillStyle = '#f0c090'; g.beginPath(); g.arc(x+w/2, y+h*0.2, 6.5, 0, 6.3); g.fill();
+  g.fillStyle = '#c0392b'; g.fillRect(x+w/2-7, y+h*0.14, 14, 3);
   const sx = x+w/2, sy = y+h*0.4;
   g.strokeStyle = '#1e1e1e'; g.lineWidth = 5;
   g.beginPath(); g.moveTo(sx, sy); g.lineTo(sx+p.ax*22, sy+p.ay*22); g.stroke();

@@ -4,8 +4,9 @@ Coloque os PNG nesta pasta com estes nomes. Sem o arquivo, o jogo usa formas.
 Tamanho lógico do jogo (px). Gere em 4x e reduza, ou entregue já no tamanho.
 Fundo transparente. Personagens voltados para a direita (o jogo espelha quando precisa).
 
-player_idle.png       22x36   jogador em pé
-player_crouch.png     22x22   jogador agachado
+player_*.png          88x72   quadros do jogador: idle, run0-3, jump, fall, hurt,
+                              crouch, crouch_fire, death0-3, aim_ur, aim_u, aim_dr, aim_d
+                              (pés na base, corpo no centro)
 enemy_soldier.png     24x36   soldado
 enemy_heavy.png       32x44   pesado com escudo
 enemy_turret.png      30x28   torreta
@@ -18,4 +19,4 @@ cont_cofre.png        30x28   cofre
 pick_spread.png       14x12   caixa de cartucho
 pick_mg.png           14x12   caixa de munição MG
 
-Animação: o jogo usa um quadro por sprite. Quadros extras entram depois.
+Animação: só o jogador tem quadros. Os demais usam um quadro por sprite.
