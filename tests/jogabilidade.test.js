@@ -161,3 +161,18 @@ test('tiro reto de pé acerta todos os tipos de inimigo no mesmo piso', async ()
   }));
   assert.deepStrictEqual(erraram, []);
 });
+
+test('saco de areia protege o jogador agachado de soldado e torreta', async () => {
+  const acertos = await comJogo(() => ['s', 't'].flatMap(t => [30, 80, 150, 250, 400].map(d => {
+    startGame(); SPAWNS.length = 0;
+    for (const k in K) K[k] = false;
+    const c = COVERS[0];
+    Object.assign(P, {x: c.x - P.w, y: FL - 36, ground: true});
+    const e = mkEnemy(t, c.x + c.w + d, FL - (t === 't' ? 28 : 36));
+    e.spd = 0; enemies = [e]; K.KeyS = true; cam = P.x - 200;
+    let n = 0;
+    for (let i = 0; i < 600; i++) { P.invul = 0; const hp = P.hp; update(1 / 60); if (P.hp < hp) { n++; P.hp = 4; } }
+    return n ? `${t} a ${d}px: ${n}` : '';
+  })).filter(Boolean));
+  assert.deepStrictEqual(acertos, []);
+});

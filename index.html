@@ -20,8 +20,9 @@ const cv = document.getElementById('c'), g = cv.getContext('2d');
 const SPR = {};
 const PL_FRAMES = ['idle','crouch','crouch_fire','jump','fall','hurt','run0','run1','run2','run3',
                    'death0','death1','death2','death3','aim_ur','aim_u','aim_dr','aim_d'];
-for (const n of [...PL_FRAMES.map(f => 'player_' + f), 'enemy_soldier','enemy_heavy','enemy_turret',
-                 'boss_general','cover_sandbag','cont_bau','cont_mala','cont_caixa','cont_cofre',
+for (const n of [...PL_FRAMES.map(f => 'player_' + f), 'enemy_soldier','enemy_soldier_walk0','enemy_soldier_walk1','enemy_soldier_shoot',
+                 'enemy_heavy','enemy_heavy_walk0','enemy_heavy_shoot','enemy_turret','enemy_turret_shoot',
+                 'boss_general','boss_general_fan','boss_general_line','boss_general_hit','boss_general_dead','cover_sandbag','cont_bau','cont_mala','cont_caixa','cont_cofre',
                  'pick_spread','pick_mg','title_bg','title_screen','stage2_bg',
                  'dec_ruin_a','dec_ruin_b','dec_tower','dec_pole',
                  'tile_dirt','tile_grass','tile_plank',
@@ -338,18 +339,21 @@ function updEnemies(dt) {
   for (const e of enemies) {
     if (!e.alive) continue;
     if (e.flash > 0) e.flash -= dt;
+    if (e.shootT > 0) e.shootT -= dt;
+    e.walking = false;
     if (e.x < cam - 200 || e.x > cam + W + 200) continue;
     const dx = (P.x + P.w/2) - (e.x + e.w/2);
     if (!P.dead) e.dir = dx >= 0 ? 1 : -1;
     if (e.spd && Math.abs(dx) > 160 && Math.abs(e.x - e.ox) < 140) {
       const nx = e.x + e.dir * e.spd * dt;
       const front = nx + (e.dir > 0 ? e.w : 0);
-      if (onFloor(front) && !COVERS.some(c => nx + e.w > c.x && nx < c.x + c.w && e.y + e.h > c.y + 2)) e.x = nx;
+      if (onFloor(front) && !COVERS.some(c => nx + e.w > c.x && nx < c.x + c.w && e.y + e.h > c.y + 2)) { e.x = nx; e.walking = true; }
     }
     if (e.t !== 't' && !P.dead && P.x < e.x+e.w && P.x+P.w > e.x && P.y < e.y+e.h && P.y+P.h > e.y) hurt();
     e.timer -= dt;
     if (e.timer <= 0) {
       e.timer = e.cd * (0.7 + Math.random()*0.6);
+      e.shootT = 0.18;
       if (e.t === 'h') { for (const o of [-0.1, 0, 0.1]) shootAt(e.x+e.w/2, e.y+10, P.x+P.w/2, P.y+P.h*0.3, e.bsp, o); }
       else shootAt(e.x+e.w/2, e.y+e.h*0.35, P.x+P.w/2, P.y+P.h*0.3, e.bsp, 0);
     }
@@ -368,16 +372,17 @@ function updBoss(dt) {
   }
   if (!bossOn) return;
   if (b.flash > 0) b.flash -= dt;
+  if (b.atkT > 0) b.atkT -= dt;
   b.t += dt;
   b.y = 312 + Math.sin(b.t * 1.1) * 6;
   const sx = b.x + b.w/2, sy = b.y + b.h*0.55, tx = P.x + P.w/2, ty = P.y + P.h*0.3;
   b.cd -= dt;
-  if (b.cd <= 0) { b.cd = 1.6; for (let i = 0; i < 7; i++) shootAt(sx, sy, tx, ty, 240, (i-3)*0.16); }
+  if (b.cd <= 0) { b.cd = 1.6; b.atk = 'fan'; b.atkT = 0.3; for (let i = 0; i < 7; i++) shootAt(sx, sy, tx, ty, 240, (i-3)*0.16); }
   b.line -= dt;
   if (b.line <= 0) { b.line = 3.0; b.burst = 3; b.bt = 0; }
   if (b.burst > 0) {
     b.bt -= dt;
-    if (b.bt <= 0) { b.bt = 0.2; b.burst--; shootAt(sx, sy, P.x+P.w/2, P.y+P.h*0.3, 480, 0); }
+    if (b.bt <= 0) { b.bt = 0.2; b.burst--; b.atk = 'line'; b.atkT = 0.15; shootAt(sx, sy, P.x+P.w/2, P.y+P.h*0.3, 480, 0); }
   }
   if (!P.dead && P.x < b.x+b.w && P.x+P.w > b.x && P.y < b.y+b.h && P.y+P.h > b.y) hurt();
 }
@@ -395,7 +400,7 @@ function updBullets(dt) {
     if (b.y > FL && onFloor(b.x)) { b.life = 0; continue; }
     if (coverHit(b.x, b.y, b.vx, b.vy)) { b.life = 0; continue; }
     for (const e of enemies) {
-      if (e.alive && b.x >= e.x && b.x <= e.x+e.w && b.y >= e.y - (e.t === 't' ? 6 : 0) && b.y <= e.y+e.h) { damage(e, b.pen); b.life = 0; break; }
+      if (e.alive && b.x >= e.x && b.x <= e.x+e.w && b.y >= e.y - (e.t === 't' ? 6 : e.h*0.5) && b.y <= e.y+e.h) { damage(e, b.pen); b.life = 0; break; }
     }
     if (b.life > 0 && !boss.dead && b.x >= boss.x && b.x <= boss.x+boss.w && b.y >= boss.y && b.y <= boss.y+boss.h) {
       damageBoss(b.pen); b.life = 0;
@@ -579,8 +584,12 @@ function drawWorld() {
 
 function drawEnemy(e) {
   const x = e.x, y = e.y, w = e.w, h = e.h, f = e.flash > 0;
-  if (e.t === 't' ? drawSpr('enemy_turret', x, y, w, h, false)
-                  : drawSpr(e.t === 'h' ? 'enemy_heavy' : 'enemy_soldier', x, y, w, h, e.dir < 0)) return;
+  // Quadros 112x72: pés na base e corpo no centro. Desenho maior que a caixa.
+  const kind = e.t === 't' ? 'turret' : e.t === 'h' ? 'heavy' : 'soldier';
+  const step = Math.floor(e.x / 9) % 2;
+  const pose = e.shootT > 0 ? '_shoot' : !e.walking ? ''
+             : e.t === 'h' ? (step ? '_walk0' : '') : '_walk' + step;
+  if (drawSpr('enemy_' + kind + pose, x + w/2 - 56, y + h - 72, 112, 72, e.dir < 0)) return;
   if (e.t === 't') {
     g.fillStyle = f ? '#fff' : e.col; g.fillRect(x, y+10, w, 18);
     const a = Math.atan2((P.y+P.h/2)-(y+h/2), (P.x+P.w/2)-(x+w/2));
@@ -598,9 +607,12 @@ function drawEnemy(e) {
 
 function drawBoss() {
   const b = boss;
-  if (b.dead && (b.dyingT <= 0 || Math.floor(b.dyingT*10) % 2)) return;
+  if (b.dead && b.dyingT <= 0) return;
   const f = b.flash > 0;
-  if (drawSpr('boss_general', b.x, b.y, b.w, b.h, false)) return;
+  const pose = b.dead ? '_dead' : b.atkT > 0 ? '_' + b.atk : f ? '_hit' : '';
+  // Quadros 240x160. Morto, cai no chão. Vivo, olha para o jogador.
+  const feet = b.dead ? FL : b.y + b.h;
+  if (drawSpr('boss_general' + pose, b.x + b.w/2 - 120, feet - 160, 240, 160, P.x + P.w/2 < b.x + b.w/2)) return;
   g.fillStyle = f ? '#fff' : '#6b1d2a'; g.fillRect(b.x, b.y+30, b.w, b.h-30);
   g.fillStyle = f ? '#fff' : '#9b2c3c'; g.fillRect(b.x+10, b.y, b.w-20, 40);
   g.fillStyle = '#ffdd55'; g.fillRect(b.x+22, b.y+14, 52, 10);

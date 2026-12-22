@@ -19,4 +19,6 @@ cont_cofre.png        30x28   cofre
 pick_spread.png       14x12   caixa de cartucho
 pick_mg.png           14x12   caixa de munição MG
 
-Animação: só o jogador tem quadros. Os demais usam um quadro por sprite.
+enemy_*[_walkN|_shoot].png      112x72   inimigos (pés na base, corpo no centro)
+boss_general[_fan|_line|_hit|_dead].png  240x160  chefe
+Todos voltados para a direita.
