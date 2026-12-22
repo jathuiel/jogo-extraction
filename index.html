@@ -101,7 +101,7 @@ const LOOT = [
 // bgImg: nome do PNG em sprites/ usado como fundo em espelho (sem costura). Sem ele, usa sky.
 const STAGES = [
   {
-    name: 'AQUEDUTO', len: 6400, bgImg: 'title_bg', platImg: 'tx_plat_brick', sky: ['#1b2c4a','#c96f3c','#f0b25a'],
+    name: 'AQUEDUTO', len: 6400, bgImg: 'title_bg', sky: ['#1b2c4a','#c96f3c','#f0b25a'],
     floors: [[0,1100],[1250,2300],[2450,3500],[3700,4700],[4900,6400]],
     plats: [
       {x:600,y:360,w:140},{x:1500,y:340,w:160},{x:2000,y:380,w:120},{x:2700,y:330,w:180},
@@ -118,8 +118,8 @@ const STAGES = [
       {x:3800,t:'bau'},{x:4020,t:'mala'},{x:4450,t:'caixa'},{x:4620,t:'cofre'}
     ],
     covers: [960,1800,2600,3420,3860,5100],
-    decor: [{x:250,spr:'tx_pipe_v2',w:26,h:110,col:'#b5683a'},{x:1900,spr:'tx_pipe_v2',w:26,h:110,col:'#b5683a'},
-            {x:3250,spr:'tx_pipe_v2',w:26,h:110,col:'#b5683a'},{x:4250,spr:'tx_pipe_v2',w:26,h:110,col:'#b5683a'},{x:5500,spr:'tx_pipe_v2',w:26,h:110,col:'#b5683a'}]
+    decor: [{x:250,w:26,h:110,col:'#b5683a'},{x:1900,w:26,h:110,col:'#b5683a'},
+            {x:3250,w:26,h:110,col:'#b5683a'},{x:4250,w:26,h:110,col:'#b5683a'},{x:5500,w:26,h:110,col:'#b5683a'}]
   },
   {
     name: 'RUÍNAS', len: 5600, bgImg: 'stage2_bg', platImg: 'tx_plat_crate', sky: ['#2a1a3a','#6a3a5a','#c07a5a'],
@@ -535,7 +535,7 @@ function drawWorld() {
   }
   for (const s of FLOORS) {
     if (!fillPat('tile_dirt', s.x, FL+6, s.w, H-FL)) { g.fillStyle = '#6b4a2b'; g.fillRect(s.x, FL+6, s.w, H-FL); }
-    if (!fillPat('tile_grass', s.x, FL, s.w, 6)) { g.fillStyle = '#5f9a3a'; g.fillRect(s.x, FL, s.w, 6); }
+    if (!fillPat('tile_grass', s.x, FL, s.w, 8)) { g.fillStyle = '#5f9a3a'; g.fillRect(s.x, FL, s.w, 8); }
   }
   for (const p of PLATS) {
     if (!fillPat(STAGE.platImg || 'tile_plank', p.x, p.y, p.w, 12)) {
@@ -602,7 +602,9 @@ function drawPlayer() {
   if (p.dead) return;
   if (p.invul > 0 && Math.floor(p.invul*12) % 2 === 0) return;
   const x = p.x, y = p.y, w = p.w, h = p.h;
-  if (!drawSpr(p.crouch ? 'player_crouch' : 'player_idle', x, y, w, h, p.face < 0)) {
+  // Sprite desenhado maior que a caixa de colisão. Pés ficam na base da caixa.
+  const SC = 1.5, sw = w*SC, sh = h*SC, spx = x + w/2 - sw/2, spy = y + h - sh;
+  if (!drawSpr(p.crouch ? 'player_crouch' : 'player_idle', spx, spy, sw, sh, p.face < 0)) {
     g.fillStyle = '#3f6b3a'; g.fillRect(x, y+h*0.35, w, h*0.4);
     g.fillStyle = '#2d4a2a'; g.fillRect(x+2, y+h*0.72, w-4, h*0.28);
     g.fillStyle = '#f0c090'; g.beginPath(); g.arc(x+w/2, y+h*0.2, 6.5, 0, 6.3); g.fill();
@@ -650,6 +652,7 @@ function drawHUD() {
   for (let i = 0; i < 4; i++) { g.fillStyle = i < P.hp ? '#5ddc6a' : '#333'; g.fillRect(80 + i*36, 22, 30, 14); }
   g.fillStyle = '#fff'; g.fillText('VIDAS x' + P.lives, 24, 58);
   g.fillStyle = WEAPONS[wi].col; g.fillText(WEAPONS[wi].name, 24, 80);
+  g.fillStyle = 'rgba(0,0,0,0.7)'; g.fillRect(170, 56, 60, 40);
   drawSpr(['icon_revolver','icon_rifle','icon_shotgun','icon_mg'][wi], 176, 60, 48, 32, false);
   g.fillStyle = '#fff'; g.fillText('MUNICAO ' + (ammo[wi] === Infinity ? 'INF' : ammo[wi]), 24, 98);
 
