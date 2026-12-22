@@ -215,3 +215,46 @@ test('depois do respawn, segurar a tecla não joga o jogador no vão', async () 
   });
   assert.deepStrictEqual(r, {preso: 1040, anda: true});
 });
+
+test('cada fase tem o próprio chefe e vencer os dois termina o jogo', async () => {
+  const r = await comJogo(() => {
+    startGame();
+    const nomes = [], estados = [];
+    for (let s = 0; s < STAGES.length; s++) {
+      SPAWNS.length = 0; P.x = LW - 700; P.y = FL - 36; P.invul = 99;
+      update(1 / 60);
+      nomes.push(boss.name + '/' + boss.spr);
+      while (!boss.dead) damageBoss(3);
+      for (let i = 0; i < 200; i++) update(1 / 60);
+      estados.push(state);
+      if (state === 'stageclear') nextStage();
+    }
+    return {distintos: new Set(nomes).size, estados};
+  });
+  assert.deepStrictEqual(r, {distintos: 2, estados: ['stageclear', 'win']});
+});
+
+test('recorde continua depois de recarregar', async () => {
+  const page = await browser.newPage();
+  try {
+    await page.goto(GAME);
+    await page.evaluate(() => { startGame(); score = 777; endGame('over'); });
+    await page.reload();
+    assert.strictEqual(await page.evaluate(() => best), 777);
+    await page.evaluate(() => { startGame(); score = 10; endGame('over'); });
+    assert.deepStrictEqual(await page.evaluate(() => [best, newBest]), [777, false]);
+  } finally { await page.close(); }
+});
+
+test('o que não cabe na mochila fica no recipiente', async () => {
+  const r = await comJogo(() => {
+    startGame();
+    P.bag.fill(null).forEach((_, i) => { P.bag[i] = {id: 'med', n: ITEM.med.stack}; });
+    const c = containers[0];
+    openCont(c);
+    const cheia = c.opened, sobra = c.loot.length > 0;
+    P.bag.fill(null); openCont(c);
+    return {cheia, sobra, depois: c.opened, pegou: P.bag.some(Boolean)};
+  });
+  assert.deepStrictEqual(r, {cheia: false, sobra: true, depois: true, pegou: true});
+});
