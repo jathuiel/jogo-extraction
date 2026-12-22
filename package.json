@@ -1,0 +1,10 @@
+{
+  "name": "pelotao-zero",
+  "private": true,
+  "scripts": {
+    "test": "node --test tests/jogabilidade.test.js"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}

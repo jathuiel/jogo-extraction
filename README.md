@@ -57,7 +57,37 @@ index.html       jogo completo (código, fases, controles)
 ASSETS.md        lista de tiles e sprites, com tamanhos e prompts de geração
 sprites/         imagens usadas pelo jogo (PNG com transparência)
 sprites/tiles_extra/   tiles novos: tijolo, caixote, canos, escada, placa
+tests/           teste de jogabilidade (npm test)
 ```
+
+## Teste de jogabilidade
+
+Precisa do Node 18 ou mais novo. Na primeira vez:
+
+```bash
+npm install
+```
+
+```bash
+npx playwright install chromium
+```
+
+Depois, antes de publicar uma fase nova:
+
+```bash
+npm test
+```
+
+O teste abre o jogo real no navegador e verifica:
+
+- sprites carregados;
+- todo vão pulável em 30, 60 e 144 fps;
+- toda plataforma alcançável do chão;
+- robô chega à arena sem cair (sem inimigos);
+- chefe não leva dano antes de ativar;
+- cobertura bloqueia o tiro agachado.
+
+Ele não mede dificuldade de combate nem aparência.
 
 ## Créditos e referências
 
