@@ -1,0 +1,764 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pelotão Zero</title>
+<style>
+html,body{margin:0;height:100%;background:#07080a;display:flex;align-items:center;justify-content:center;overflow:hidden}
+canvas{width:min(100vw,calc(100vh*16/9));height:auto;background:#000;image-rendering:pixelated}
+</style>
+</head>
+<body>
+<canvas id="c" width="960" height="540"></canvas>
+<script>
+// Pelotão Zero. Fases em STAGES: cada uma tem fundo, cenário, inimigos e recipientes próprios.
+const W = 960, H = 540, FL = 460, GRAV = 1500, BAG_SLOTS = 12;
+const cv = document.getElementById('c'), g = cv.getContext('2d');
+
+// Sprites opcionais em sprites/<nome>.png. Sem arquivo, o jogo desenha formas.
+const SPR = {};
+for (const n of ['player_idle','player_crouch','enemy_soldier','enemy_heavy','enemy_turret',
+                 'boss_general','cover_sandbag','cont_bau','cont_mala','cont_caixa','cont_cofre',
+                 'pick_spread','pick_mg','title_bg','title_screen','stage2_bg',
+                 'dec_ruin_a','dec_ruin_b','dec_tower','dec_pole',
+                 'tile_dirt','tile_grass','tile_plank',
+                 'cont_bau_open','cont_mala_open','cont_caixa_open','cont_cofre_open',
+                 'icon_revolver','icon_rifle','icon_shotgun','icon_mg',
+                 'tx_plat_brick','tx_plat_crate','tx_pipe_v2','tx_ladder','tx_sign']) {
+  const im = new Image();
+  // tx_ = tiles novos (sprites/tiles_extra/)
+  im.src = n.startsWith('tx_') ? 'sprites/tiles_extra/' + n.slice(3) + '.png' : 'sprites/' + n + '.png';
+  SPR[n] = im;
+}
+function drawSpr(n, x, y, w, h, flip) {
+  const im = SPR[n];
+  if (!im || !im.complete || !im.naturalWidth) return false;
+  g.save();
+  g.imageSmoothingEnabled = false;
+  if (flip) { g.translate(x + w, 0); g.scale(-1, 1); g.drawImage(im, 0, y, w, h); }
+  else g.drawImage(im, x, y, w, h);
+  g.restore();
+  return true;
+}
+// Preenche uma área com a textura repetida (tile). Retorna false se o PNG não carregou.
+const PAT = {};
+function fillPat(n, x, y, w, h) {
+  const im = SPR[n];
+  if (!im || !im.complete || !im.naturalWidth) return false;
+  if (!PAT[n]) PAT[n] = g.createPattern(im, 'repeat');
+  g.fillStyle = PAT[n]; g.fillRect(x, y, w, h);
+  return true;
+}
+// Imagem cheia da tela, recortada no centro (cover).
+function drawFullBg(n) {
+  const im = SPR[n];
+  if (!im || !im.complete || !im.naturalWidth) return false;
+  const s = Math.max(W / im.naturalWidth, H / im.naturalHeight);
+  const w = im.naturalWidth * s, h = im.naturalHeight * s;
+  g.drawImage(im, (W - w) / 2, (H - h) / 2, w, h);
+  return true;
+}
+
+const K = {};
+let state = 'title';
+let LW = 6400, FLOORS = [], PLATS = [], SURF = [], SPAWNS = [], spawnI = 0;
+let COVERS = [], decor = [], STAGE = null, STAGE_IDX = 0, containers = [], activeC = null;
+let P, enemies = [], bullets = [], ebul = [], pick = [], parts = [], cam = 0, ammo, wi = 0;
+let boss, bossOn = false, jumpHeld = false, shake = 0, score = 0, kills = 0, busy = false, bagOpen = false, msgs = [];
+
+const WEAPONS = [
+  {name:'REVÓLVER',      cd:0.35,  pen:2, pellets:1, spread:0,    jit:0.01,  speed:600, col:'#f0e0a0'},
+  {name:'FUZIL',         cd:0.20,  pen:3, pellets:1, spread:0,    jit:0.012, speed:640, col:'#ffe27a'},
+  {name:'ESPINGARDA',    cd:0.70,  pen:1, pellets:5, spread:0.11, jit:0.02,  speed:560, col:'#ffb070'},
+  {name:'METRALHADORA',  cd:0.075, pen:1, pellets:1, spread:0,    jit:0.06,  speed:720, col:'#8ff0ff'}
+];
+const ET = {
+  s:{w:24, h:36, hp:2, armor:1, score:100, cd:1.6, bsp:260, spd:55, col:'#6b7d3a'},
+  h:{w:32, h:44, hp:4, armor:2, score:250, cd:2.2, bsp:300, spd:35, col:'#6a6f78'},
+  t:{w:30, h:28, hp:4, armor:2, score:200, cd:1.3, bsp:280, spd:0,  col:'#4a4f57'}
+};
+const CT = {
+  bau:   {w:36, h:22, t:1.5, n:[1,2], col:'#8a5a2b'},
+  mala:  {w:26, h:22, t:1.0, n:[1,1], col:'#5b6b3a'},
+  caixa: {w:28, h:26, t:0.6, n:[1,1], col:'#a07a3a'},
+  cofre: {w:30, h:28, t:3.0, n:[2,3], col:'#5c6670'}
+};
+const ITEM = {
+  sp:  {name:'Cartuchos',      stack:60,  col:'#ffb070'},
+  rif: {name:'Munição fuzil',  stack:120, col:'#ffe27a'},
+  mg:  {name:'Munição MG',     stack:240, col:'#8ff0ff'},
+  med: {name:'Kit médico',     stack:3,   col:'#5ddc6a'}
+};
+const LOOT = [
+  {id:'sp',  w:3, q:[6,12]},
+  {id:'rif', w:2, q:[10,20]},
+  {id:'mg',  w:3, q:[30,60]},
+  {id:'med', w:2, q:[1,1]}
+];
+
+// Fases. Coordenadas em px do mundo. Chão em FL (460).
+// bgImg: nome do PNG em sprites/ usado como fundo em espelho (sem costura). Sem ele, usa sky.
+const STAGES = [
+  {
+    name: 'AQUEDUTO', len: 6400, bgImg: 'title_bg', platImg: 'tx_plat_brick', sky: ['#1b2c4a','#c96f3c','#f0b25a'],
+    floors: [[0,1100],[1250,2300],[2450,3500],[3700,4700],[4900,6400]],
+    plats: [
+      {x:600,y:360,w:140},{x:1500,y:340,w:160},{x:2000,y:380,w:120},{x:2700,y:330,w:180},
+      {x:3200,y:300,w:120},{x:3900,y:370,w:160},{x:4300,y:320,w:140},{x:4950,y:350,w:200}
+    ],
+    spawns: [
+      {x:700,t:'s'},{x:900,t:'s'},{x:1400,t:'s'},{x:1620,t:'h'},{x:1900,t:'s'},
+      {x:2500,t:'s'},{x:2550,t:'s'},{x:2740,t:'t',y:302},{x:3000,t:'h'},
+      {x:3260,t:'t',y:272},{x:3330,t:'s'},{x:3950,t:'s'},{x:4100,t:'h'},
+      {x:4330,t:'t',y:292},{x:4600,t:'s'},{x:5000,t:'h'},{x:5300,t:'t',y:432},{x:5550,t:'s'}
+    ],
+    conts: [
+      {x:1700,t:'bau'},{x:2120,t:'caixa'},{x:2800,t:'mala'},{x:3060,t:'cofre'},
+      {x:3800,t:'bau'},{x:4020,t:'mala'},{x:4450,t:'caixa'},{x:4620,t:'cofre'}
+    ],
+    covers: [960,1800,2600,3420,3860,5100],
+    decor: [{x:250,spr:'tx_pipe_v2',w:26,h:110,col:'#b5683a'},{x:1900,spr:'tx_pipe_v2',w:26,h:110,col:'#b5683a'},
+            {x:3250,spr:'tx_pipe_v2',w:26,h:110,col:'#b5683a'},{x:4250,spr:'tx_pipe_v2',w:26,h:110,col:'#b5683a'},{x:5500,spr:'tx_pipe_v2',w:26,h:110,col:'#b5683a'}]
+  },
+  {
+    name: 'RUÍNAS', len: 5600, bgImg: 'stage2_bg', platImg: 'tx_plat_crate', sky: ['#2a1a3a','#6a3a5a','#c07a5a'],
+    floors: [[0,1000],[1150,2100],[2250,3150],[3350,4200],[4350,5600]],
+    plats: [
+      {x:520,y:350,w:150},{x:1400,y:320,w:140},{x:2300,y:350,w:120},
+      {x:2900,y:290,w:160},{x:3700,y:330,w:150},{x:4500,y:340,w:160}
+    ],
+    spawns: [
+      {x:600,t:'s'},{x:800,t:'s'},{x:1300,t:'h'},{x:1430,t:'t',y:292},{x:1500,t:'s'},
+      {x:1920,t:'s'},{x:2300,t:'s'},{x:2500,t:'t'},{x:2700,t:'h'},{x:2940,t:'t',y:262},
+      {x:3400,t:'s'},{x:3760,t:'t',y:302},{x:4000,t:'h'},{x:4600,t:'s'},{x:5000,t:'h'},{x:5250,t:'s'}
+    ],
+    conts: [
+      {x:1200,t:'caixa'},{x:1650,t:'bau'},{x:2400,t:'mala'},
+      {x:3090,t:'cofre'},{x:3500,t:'caixa'},{x:4450,t:'cofre'}
+    ],
+    covers: [880,1880,2980,4100,4800],
+    decor: [{x:300,spr:'dec_ruin_a',w:188,h:150,col:'#5a5566'},{x:1500,spr:'dec_ruin_b',w:204,h:110,col:'#5a5566'},
+            {x:2700,spr:'dec_tower',w:140,h:161,col:'#5a5566'},{x:4700,spr:'dec_pole',w:204,h:183,col:'#5a5566'},
+            {x:1720,spr:'tx_sign',w:70,h:64,col:'#5a5566'},{x:2050,spr:'tx_ladder',w:44,h:120,col:'#5a5566'}]
+  }
+];
+
+function mkEnemy(t, x, y) {
+  const d = ET[t];
+  return {...d, t, x, y: y ?? (FL - d.h), ox: x, dir: -1, timer: 1 + Math.random(), alive: true, flash: 0, hp: d.hp};
+}
+function mkCont(p) {
+  const d = CT[p.t];
+  return {w:d.w, h:d.h, col:d.col, tm:d.t, n:d.n, kind:p.t, x:p.x, y:FL-d.h, prog:0, opened:false};
+}
+function makePlayer() {
+  return {x:120, y:FL-36, vx:0, vy:0, w:22, h:36, ground:false, face:1, hp:4, lives:3,
+          invul:0, cd:0, dead:false, deathT:0, over:false, ax:1, ay:0, crouch:false,
+          safeX:120, bag: Array(BAG_SLOTS).fill(null)};
+}
+
+// Carrega a fase i. Mantém pontos, armas, munição, mochila e vidas.
+function loadStage(i) {
+  STAGE_IDX = i; STAGE = STAGES[i];
+  LW = STAGE.len;
+  FLOORS = STAGE.floors.map(([a, b]) => ({x:a, y:FL, w:b-a}));
+  PLATS = STAGE.plats.map(p => ({...p}));
+  SURF = [...FLOORS, ...PLATS];
+  SPAWNS = STAGE.spawns; spawnI = 0;
+  COVERS = STAGE.covers.map(x => ({x, w:60, y:FL-18, h:18}));
+  decor = STAGE.decor;
+  containers = STAGE.conts.map(mkCont);
+  enemies = []; bullets = []; ebul = []; pick = []; parts = [];
+  activeC = null; busy = false; cam = 0; bossOn = false; jumpHeld = false;
+  boss = {x:LW-410, y:312, w:96, h:130, hp:30, maxHp:30, armor:3, t:0, cd:1.2, line:2.5,
+          burst:0, bt:0, dead:false, dyingT:0, flash:0};
+  P.x = 120; P.y = FL-120; P.vx = 0; P.vy = 0; P.ground = false; P.safeX = 120;
+  P.h = 36; P.crouch = false; P.dead = false; P.hp = 4; P.invul = 1.5;
+}
+function startGame() {
+  P = makePlayer(); ammo = [Infinity, 30, 30, 120]; wi = 0;
+  score = 0; kills = 0; msgs = []; bagOpen = false; shake = 0;
+  loadStage(0); state = 'play';
+}
+function nextStage() {
+  loadStage(STAGE_IDX + 1); state = 'play';
+}
+
+addEventListener('keydown', e => {
+  if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','Tab'].includes(e.code)) e.preventDefault();
+  K[e.code] = true;
+  if (e.repeat) return;
+  if (e.code === 'Enter' && state === 'title') startGame();
+  else if (e.code === 'Enter' && state === 'stageclear') nextStage();
+  if (e.code === 'KeyR' && (state === 'over' || state === 'win')) startGame();
+  if (state === 'play') {
+    if (e.code === 'Tab') bagOpen = !bagOpen;
+    if (e.code === 'KeyQ') useMed();
+    if (e.code === 'KeyF') useAmmo();
+    const idx = {Digit1:0, Digit2:1, Digit3:2, Digit4:3}[e.code];
+    if (idx !== undefined && ammo[idx] > 0) wi = idx;
+  }
+});
+addEventListener('keyup', e => { K[e.code] = false; });
+
+function onFloor(x) { return FLOORS.some(f => x >= f.x && x <= f.x + f.w); }
+function explode(x, y, col, n) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * 6.28, s = 60 + Math.random() * 240;
+    parts.push({x, y, vx: Math.cos(a)*s, vy: Math.sin(a)*s - 80, life: 0.4 + Math.random()*0.5, col, sz: 2 + Math.random()*3});
+  }
+}
+function msg(t) { msgs.push({t, life:2.5}); }
+function die() {
+  if (P.dead) return;
+  P.dead = true; P.deathT = 1.6; P.over = P.lives <= 0;
+  if (!P.over) P.lives--;
+  P.bag = Array(BAG_SLOTS).fill(null); msg('Mochila perdida na morte');
+  if (activeC) { activeC.prog = 0; activeC = null; } busy = false;
+  explode(P.x + P.w/2, P.y + P.h/2, '#ffb070', 24);
+  shake = 0.3;
+}
+function hurt() {
+  if (P.dead || P.invul > 0) return;
+  P.hp--; P.invul = 1.2; shake = 0.15;
+  if (activeC) { activeC.prog = 0; activeC = null; busy = false; }
+  if (P.hp <= 0) die();
+}
+function respawn() {
+  P.dead = false; P.hp = 4; P.invul = 2; P.vx = 0; P.vy = 0; P.h = 36; P.crouch = false; P.ground = false;
+  P.x = (bossOn && !boss.dead) ? LW - 700 : (P.safeX ?? 120);
+  P.y = FL - 120;
+  jumpHeld = false;
+}
+function shootAt(sx, sy, tx, ty, spd, off) {
+  const a = Math.atan2(ty - sy, tx - sx) + (off || 0);
+  ebul.push({x:sx, y:sy, vx:Math.cos(a)*spd, vy:Math.sin(a)*spd, life:1});
+}
+function fire() {
+  const w = WEAPONS[wi];
+  P.cd = w.cd;
+  if (ammo[wi] !== Infinity) ammo[wi]--;
+  const ang0 = Math.atan2(P.ay, P.ax);
+  const ox = P.x + P.w/2 + P.ax*14, oy = P.y + P.h*0.4 + P.ay*14;
+  for (let i = 0; i < w.pellets; i++) {
+    const a = ang0 + (i - (w.pellets-1)/2) * w.spread + (Math.random()-0.5) * w.jit;
+    bullets.push({x:ox, y:oy, vx:Math.cos(a)*w.speed, vy:Math.sin(a)*w.speed, pen:w.pen, col:w.col, life:1.2});
+  }
+  parts.push({x:ox, y:oy, vx:0, vy:0, life:0.08, col:'#fff7b0', sz:8});
+}
+
+function updPlayer(dt) {
+  const p = P;
+  if (p.dead) {
+    p.deathT -= dt;
+    if (p.deathT <= 0) { if (p.over) state = 'over'; else respawn(); }
+    return;
+  }
+  if (p.invul > 0) p.invul -= dt;
+  p.cd -= dt;
+  const L = !busy && (K.KeyA || K.ArrowLeft), R = !busy && (K.KeyD || K.ArrowRight);
+  const U = K.KeyW || K.ArrowUp,   D = K.KeyS || K.ArrowDown;
+  const J = !busy && (K.Space || K.KeyK), F = !busy && (K.KeyJ || K.KeyX);
+
+  const wantCrouch = D && p.ground;
+  const nh = wantCrouch ? 22 : 36;
+  if (nh !== p.h) { p.y += p.h - nh; p.h = nh; }
+  p.crouch = wantCrouch;
+  const ix = (R?1:0) - (L?1:0);
+  p.vx = wantCrouch ? 0 : ix * 200;
+  if (ix) p.face = ix;
+  if (J && !jumpHeld && p.ground && !wantCrouch) { p.vy = -520; p.ground = false; }
+  jumpHeld = !!J;
+
+  const ob = p.y + p.h;
+  p.vy = Math.min(p.vy + GRAV*dt, 900);
+  p.x += p.vx*dt;
+  p.x = Math.max(0, Math.min(LW - p.w, p.x));
+  if (bossOn && !boss.dead && p.x < LW - 750) p.x = LW - 750;
+  for (const c of COVERS) {
+    if (p.y + p.h > c.y + 2 && p.y < c.y + c.h && p.x + p.w > c.x && p.x < c.x + c.w) {
+      if (p.vx > 0) p.x = c.x - p.w; else if (p.vx < 0) p.x = c.x + c.w;
+    }
+  }
+  p.y += p.vy*dt;
+  p.ground = false;
+  if (p.vy >= 0) {
+    for (const s of SURF) {
+      if (ob <= s.y + 2 && p.y + p.h >= s.y && p.x + p.w > s.x && p.x < s.x + s.w) {
+        p.y = s.y - p.h; p.vy = 0; p.ground = true;
+      }
+    }
+  }
+  if (p.y > H + 60) { die(); return; }
+  // Ponto seguro para respawn: chão com margem de 30 px dos dois lados.
+  if (p.ground && onFloor(p.x - 30) && onFloor(p.x + p.w + 30)) p.safeX = p.x;
+
+  // Mira em 8 direções. Agachado no chão mira para frente.
+  let ax = (R?1:0) - (L?1:0), ay = (U?-1:0) + (D?1:0);
+  if (p.ground && D) { ax = p.face; ay = 0; }
+  if (ax === 0 && ay === 0) ax = p.face;
+  const len = Math.hypot(ax, ay);
+  p.ax = ax/len; p.ay = ay/len;
+
+  if (F && p.cd <= 0 && ammo[wi] > 0) fire();
+}
+
+function damage(e, pen) {
+  e.hp -= pen >= e.armor ? 1 : 0.5;
+  e.flash = 0.08;
+  if (e.hp <= 0) {
+    e.alive = false; score += e.score; kills++;
+    explode(e.x + e.w/2, e.y + e.h/2, e.col, 16);
+    if (e.t !== 't' && Math.random() < 0.3) pick.push({x:e.x + e.w/2 - 7, y:FL-14, k: Math.random()<0.5 ? 1 : 2});
+  }
+}
+function damageBoss(pen) {
+  const b = boss;
+  b.hp -= pen >= b.armor ? 1 : 0.5;
+  b.flash = 0.08;
+  if (b.hp <= 0) {
+    b.dead = true; b.dyingT = 2.5; score += 5000;
+    explode(b.x + b.w/2, b.y + b.h/2, '#ff8a3d', 60);
+  }
+}
+
+function updEnemies(dt) {
+  for (const e of enemies) {
+    if (!e.alive) continue;
+    if (e.flash > 0) e.flash -= dt;
+    if (e.x < cam - 200 || e.x > cam + W + 200) continue;
+    const dx = (P.x + P.w/2) - (e.x + e.w/2);
+    if (!P.dead) e.dir = dx >= 0 ? 1 : -1;
+    if (e.spd && Math.abs(dx) > 160 && Math.abs(e.x - e.ox) < 140) {
+      const nx = e.x + e.dir * e.spd * dt;
+      const front = nx + (e.dir > 0 ? e.w : 0);
+      if (onFloor(front) && !COVERS.some(c => nx + e.w > c.x && nx < c.x + c.w && e.y + e.h > c.y + 2)) e.x = nx;
+    }
+    if (e.t !== 't' && !P.dead && P.x < e.x+e.w && P.x+P.w > e.x && P.y < e.y+e.h && P.y+P.h > e.y) hurt();
+    e.timer -= dt;
+    if (e.timer <= 0) {
+      e.timer = e.cd * (0.7 + Math.random()*0.6);
+      if (e.t === 'h') { for (const o of [-0.1, 0, 0.1]) shootAt(e.x+e.w/2, e.y+10, P.x+P.w/2, P.y+P.h*0.3, e.bsp, o); }
+      else shootAt(e.x+e.w/2, e.y+e.h*0.35, P.x+P.w/2, P.y+P.h*0.3, e.bsp, 0);
+    }
+  }
+}
+
+function updBoss(dt) {
+  const b = boss;
+  if (b.dead) {
+    b.dyingT -= dt;
+    if (Math.random() < 0.5) explode(b.x + Math.random()*b.w, b.y + Math.random()*b.h, '#ffcc55', 6);
+    if (b.dyingT <= 0 && state === 'play') {
+      state = STAGE_IDX < STAGES.length - 1 ? 'stageclear' : 'win';
+    }
+    return;
+  }
+  if (!bossOn) return;
+  if (b.flash > 0) b.flash -= dt;
+  b.t += dt;
+  b.y = 312 + Math.sin(b.t * 1.1) * 6;
+  const sx = b.x + b.w/2, sy = b.y + b.h*0.55, tx = P.x + P.w/2, ty = P.y + P.h*0.3;
+  b.cd -= dt;
+  if (b.cd <= 0) { b.cd = 1.6; for (let i = 0; i < 7; i++) shootAt(sx, sy, tx, ty, 240, (i-3)*0.16); }
+  b.line -= dt;
+  if (b.line <= 0) { b.line = 3.0; b.burst = 3; b.bt = 0; }
+  if (b.burst > 0) {
+    b.bt -= dt;
+    if (b.bt <= 0) { b.bt = 0.2; b.burst--; shootAt(sx, sy, P.x+P.w/2, P.y+P.h*0.3, 480, 0); }
+  }
+  if (!P.dead && P.x < b.x+b.w && P.x+P.w > b.x && P.y < b.y+b.h && P.y+P.h > b.y) hurt();
+}
+
+function coverHit(x, y, vx, vy) {
+  const pts = [[x, y], [x - vx/120, y - vy/120]];
+  return COVERS.some(c => pts.some(([px, py]) => px >= c.x && px <= c.x + c.w && py >= c.y && py <= c.y + c.h));
+}
+
+function updBullets(dt) {
+  for (const b of bullets) { b.x += b.vx*dt; b.y += b.vy*dt; b.life -= dt; }
+  for (const b of ebul) { b.x += b.vx*dt; b.y += b.vy*dt; }
+  for (const b of bullets) {
+    if (b.life <= 0) continue;
+    if (b.y > FL && onFloor(b.x)) { b.life = 0; continue; }
+    if (coverHit(b.x, b.y, b.vx, b.vy)) { b.life = 0; continue; }
+    for (const e of enemies) {
+      if (e.alive && b.x >= e.x && b.x <= e.x+e.w && b.y >= e.y && b.y <= e.y+e.h) { damage(e, b.pen); b.life = 0; break; }
+    }
+    if (b.life > 0 && !boss.dead && b.x >= boss.x && b.x <= boss.x+boss.w && b.y >= boss.y && b.y <= boss.y+boss.h) {
+      damageBoss(b.pen); b.life = 0;
+    }
+  }
+  bullets = bullets.filter(b => b.life > 0 && b.x > cam-100 && b.x < cam+W+100 && b.y > -40 && b.y < H+40);
+  for (const b of ebul) {
+    if (coverHit(b.x, b.y, b.vx, b.vy)) { b.life = 0; continue; }
+    if (!P.dead && P.invul <= 0 && b.x > P.x && b.x < P.x+P.w && b.y > P.y && b.y < P.y+P.h) { b.life = 0; hurt(); }
+  }
+  ebul = ebul.filter(b => b.life > 0 && b.x > cam-100 && b.x < cam+W+100 && b.y > -40 && b.y < H+40);
+}
+
+function updMisc(dt) {
+  for (const k of pick) {
+    if (!k.got && !P.dead && P.x < k.x+14 && P.x+P.w > k.x && P.y < k.y+12 && P.y+P.h > k.y) {
+      k.got = true;
+      if (k.k === 1) ammo[2] += 12; else ammo[3] += 60;
+    }
+  }
+  pick = pick.filter(k => !k.got);
+  for (const p of parts) { p.x += p.vx*dt; p.y += p.vy*dt; p.vy += GRAV*0.5*dt; p.life -= dt; }
+  parts = parts.filter(p => p.life > 0);
+  if (shake > 0) shake -= dt;
+  for (const m of msgs) m.life -= dt;
+  msgs = msgs.filter(m => m.life > 0);
+}
+
+function update(dt) {
+  updContainers(dt);
+  updPlayer(dt);
+  if (!P.dead && !bossOn && !boss.dead && P.x > LW - 800) bossOn = true;
+  const target = bossOn ? LW - W : Math.max(0, Math.min(LW - W, P.x + P.w/2 - W*0.4));
+  cam += (target - cam) * Math.min(1, dt * 8);
+  while (spawnI < SPAWNS.length && SPAWNS[spawnI].x < cam + W + 80) {
+    const s = SPAWNS[spawnI++];
+    enemies.push(mkEnemy(s.t, s.x, s.y));
+  }
+  updEnemies(dt);
+  updBoss(dt);
+  updBullets(dt);
+  updMisc(dt);
+}
+
+// ---------- Itens e mochila ----------
+function addBag(id, qty) {
+  const st = ITEM[id].stack;
+  for (const s of P.bag) {
+    if (s && s.id === id && s.n < st && qty > 0) { const a = Math.min(st - s.n, qty); s.n += a; qty -= a; }
+  }
+  for (let i = 0; i < P.bag.length && qty > 0; i++) {
+    if (!P.bag[i]) { const a = Math.min(st, qty); P.bag[i] = {id, n:a}; qty -= a; }
+  }
+  return qty;
+}
+function takeBag(i, q) {
+  P.bag[i].n -= q;
+  if (P.bag[i].n <= 0) P.bag[i] = null;
+}
+function useMed() {
+  if (P.dead) return;
+  const i = P.bag.findIndex(s => s && s.id === 'med');
+  if (i < 0) return msg('Sem kit médico na mochila');
+  if (P.hp >= 4) return msg('Vida já está cheia');
+  P.hp = Math.min(4, P.hp + 2); takeBag(i, 1); msg('Kit médico usado: +2 de vida');
+}
+function useAmmo() {
+  if (P.dead) return;
+  const id = {1:'rif', 2:'sp', 3:'mg'}[wi];
+  if (!id) return msg('Revólver não usa munição da mochila');
+  const i = P.bag.findIndex(s => s && s.id === id);
+  if (i < 0) return msg('Sem munição para esta arma');
+  const n = P.bag[i].n; ammo[wi] += n; P.bag[i] = null; msg('+' + n + ' munição carregada');
+}
+function nearCont() {
+  if (P.dead || !P.ground) return null;
+  const cx = P.x + P.w/2;
+  return containers.find(c => !c.opened && cx > c.x - 14 && cx < c.x + c.w + 14) || null;
+}
+function openCont(c) {
+  c.opened = true; c.prog = 0;
+  const n = c.n[0] + Math.floor(Math.random() * (c.n[1] - c.n[0] + 1));
+  const tot = LOOT.reduce((a, l) => a + l.w, 0);
+  for (let i = 0; i < n; i++) {
+    let r = Math.random() * tot, sel = LOOT[0];
+    for (const l of LOOT) { if ((r -= l.w) < 0) { sel = l; break; } }
+    const q = sel.q[0] + Math.floor(Math.random() * (sel.q[1] - sel.q[0] + 1));
+    const left = addBag(sel.id, q);
+    if (q - left > 0) msg('+' + (q - left) + ' ' + ITEM[sel.id].name);
+    if (left > 0) msg('Mochila cheia: ' + ITEM[sel.id].name + ' perdido');
+  }
+}
+function updContainers(dt) {
+  const moving = K.KeyA || K.ArrowLeft || K.KeyD || K.ArrowRight || K.Space || K.KeyK ||
+                 K.KeyJ || K.KeyX || K.KeyF;
+  const c = nearCont();
+  busy = false;
+  if (K.KeyE && c && !moving) {
+    busy = true; activeC = c; c.prog += dt;
+    if (c.prog >= c.tm) { openCont(c); activeC = null; busy = false; }
+  } else {
+    if (activeC) activeC.prog = 0;
+    activeC = null;
+  }
+}
+
+// ---------- Desenho ----------
+function drawProcBG(c, S) {
+  const [t, m, b] = S.sky;
+  const gr = g.createLinearGradient(0, 0, 0, H);
+  gr.addColorStop(0, t); gr.addColorStop(0.6, m); gr.addColorStop(1, b);
+  g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  g.fillStyle = '#ffd27a'; g.beginPath(); g.arc(760, 150, 52, 0, 6.3); g.fill();
+  g.fillStyle = 'rgba(40,20,50,0.6)';
+  const m0 = Math.floor(c*0.2/300);
+  for (let k = 0; k < 6; k++) {
+    const idx = m0 + k, x = idx*300 - c*0.2, hh = 90 + (idx*53)%60;
+    g.beginPath(); g.moveTo(x, 340); g.lineTo(x+150, 340-hh); g.lineTo(x+300, 340); g.fill();
+  }
+  g.fillStyle = 'rgba(30,20,35,0.8)';
+  const b0 = Math.floor(c*0.5/120);
+  for (let k = 0; k < 11; k++) {
+    const idx = b0 + k, x = idx*120 - c*0.5, hh = 60 + (idx*37)%90;
+    g.fillRect(x, FL-hh, 70, hh);
+  }
+}
+// Fundo com imagem: espelha a cada tile para não ter costura. Parallax 0.25.
+function drawStageBG(c) {
+  const im = STAGE.bgImg ? SPR[STAGE.bgImg] : null;
+  if (!im || !im.complete || !im.naturalWidth) { drawProcBG(c, STAGE); return; }
+  const s = H / im.naturalHeight, tw = im.naturalWidth * s;
+  const sh = (c * 0.25) % tw;
+  let idx = 0;
+  for (let x = -sh; x < W; x += tw, idx++) {
+    g.save();
+    if (idx % 2 === 1) { g.translate(x + tw, 0); g.scale(-1, 1); g.drawImage(im, 0, 0, tw, H); }
+    else g.drawImage(im, x, 0, tw, H);
+    g.restore();
+  }
+}
+
+function drawWorld() {
+  g.save();
+  g.translate(-Math.round(cam), 0);
+  for (const d of decor) {
+    if (d.spr && drawSpr(d.spr, d.x, FL-d.h, d.w, d.h, false)) continue;
+    g.fillStyle = d.col; g.fillRect(d.x, FL-d.h, d.w, d.h);
+  }
+  for (const s of FLOORS) {
+    if (!fillPat('tile_dirt', s.x, FL+6, s.w, H-FL)) { g.fillStyle = '#6b4a2b'; g.fillRect(s.x, FL+6, s.w, H-FL); }
+    if (!fillPat('tile_grass', s.x, FL, s.w, 6)) { g.fillStyle = '#5f9a3a'; g.fillRect(s.x, FL, s.w, 6); }
+  }
+  for (const p of PLATS) {
+    if (!fillPat(STAGE.platImg || 'tile_plank', p.x, p.y, p.w, 12)) {
+      g.fillStyle = '#8a5a2b'; g.fillRect(p.x, p.y, p.w, 12);
+      g.fillStyle = '#b9824a'; g.fillRect(p.x, p.y, p.w, 3);
+    }
+  }
+  for (const k of pick) {
+    if (!drawSpr(k.k === 1 ? 'pick_spread' : 'pick_mg', k.x, k.y, 14, 12, false)) {
+      g.fillStyle = k.k === 1 ? '#e0a040' : '#40c0e0';
+      g.fillRect(k.x, k.y, 14, 12);
+      g.fillStyle = '#111'; g.fillRect(k.x+5, k.y+3, 4, 6);
+    }
+  }
+  const nc = nearCont();
+  for (const c of containers) drawCont(c, c === nc);
+  for (const e of enemies) if (e.alive) drawEnemy(e);
+  drawBoss();
+  drawPlayer();
+  for (const c of COVERS) drawCover(c);
+  for (const b of bullets) {
+    g.strokeStyle = b.col; g.lineWidth = 3;
+    g.beginPath(); g.moveTo(b.x, b.y); g.lineTo(b.x - b.vx*0.03, b.y - b.vy*0.03); g.stroke();
+  }
+  for (const b of ebul) { g.fillStyle = '#ffe066'; g.beginPath(); g.arc(b.x, b.y, 3.5, 0, 6.3); g.fill(); }
+  for (const p of parts) { g.globalAlpha = Math.max(0, Math.min(1, p.life*2)); g.fillStyle = p.col; g.fillRect(p.x, p.y, p.sz||3, p.sz||3); }
+  g.globalAlpha = 1;
+  g.restore();
+}
+
+function drawEnemy(e) {
+  const x = e.x, y = e.y, w = e.w, h = e.h, f = e.flash > 0;
+  if (e.t === 't' ? drawSpr('enemy_turret', x, y, w, h, false)
+                  : drawSpr(e.t === 'h' ? 'enemy_heavy' : 'enemy_soldier', x, y, w, h, e.dir < 0)) return;
+  if (e.t === 't') {
+    g.fillStyle = f ? '#fff' : e.col; g.fillRect(x, y+10, w, 18);
+    const a = Math.atan2((P.y+P.h/2)-(y+h/2), (P.x+P.w/2)-(x+w/2));
+    g.strokeStyle = f ? '#fff' : '#2a2d33'; g.lineWidth = 5;
+    g.beginPath(); g.moveTo(x+w/2, y+12); g.lineTo(x+w/2+Math.cos(a)*22, y+12+Math.sin(a)*22); g.stroke();
+    return;
+  }
+  g.fillStyle = f ? '#fff' : e.col; g.fillRect(x, y+h*0.3, w, h*0.7);
+  g.fillStyle = f ? '#fff' : '#e0b080'; g.beginPath(); g.arc(x+w/2, y+h*0.2, w*0.35, 0, 6.3); g.fill();
+  g.fillStyle = f ? '#fff' : '#3a3f26'; g.fillRect(x-2, y+h*0.1, w+4, 4);
+  if (e.t === 'h') { g.fillStyle = '#9aa3ad'; g.fillRect(e.dir > 0 ? x+w : x-6, y+h*0.35, 6, h*0.45); }
+  g.fillStyle = '#222';
+  g.fillRect(e.dir > 0 ? x+w : x-10, y+h*0.5, 10, 4);
+}
+
+function drawBoss() {
+  const b = boss;
+  if (b.dead && (b.dyingT <= 0 || Math.floor(b.dyingT*10) % 2)) return;
+  const f = b.flash > 0;
+  if (drawSpr('boss_general', b.x, b.y, b.w, b.h, false)) return;
+  g.fillStyle = f ? '#fff' : '#6b1d2a'; g.fillRect(b.x, b.y+30, b.w, b.h-30);
+  g.fillStyle = f ? '#fff' : '#9b2c3c'; g.fillRect(b.x+10, b.y, b.w-20, 40);
+  g.fillStyle = '#ffdd55'; g.fillRect(b.x+22, b.y+14, 52, 10);
+  g.fillStyle = '#333';
+  g.fillRect(b.x-18, b.y+58, 30, 16); g.fillRect(b.x+b.w-12, b.y+58, 30, 16);
+}
+
+function drawPlayer() {
+  const p = P;
+  if (p.dead) return;
+  if (p.invul > 0 && Math.floor(p.invul*12) % 2 === 0) return;
+  const x = p.x, y = p.y, w = p.w, h = p.h;
+  if (!drawSpr(p.crouch ? 'player_crouch' : 'player_idle', x, y, w, h, p.face < 0)) {
+    g.fillStyle = '#3f6b3a'; g.fillRect(x, y+h*0.35, w, h*0.4);
+    g.fillStyle = '#2d4a2a'; g.fillRect(x+2, y+h*0.72, w-4, h*0.28);
+    g.fillStyle = '#f0c090'; g.beginPath(); g.arc(x+w/2, y+h*0.2, 6.5, 0, 6.3); g.fill();
+    g.fillStyle = '#c0392b'; g.fillRect(x+w/2-7, y+h*0.14, 14, 3);
+  }
+  const sx = x+w/2, sy = y+h*0.4;
+  g.strokeStyle = '#1e1e1e'; g.lineWidth = 5;
+  g.beginPath(); g.moveTo(sx, sy); g.lineTo(sx+p.ax*22, sy+p.ay*22); g.stroke();
+}
+
+function drawCover(c) {
+  if (drawSpr('cover_sandbag', c.x, c.y, c.w, c.h, false)) return;
+  g.fillStyle = '#b8a070'; g.fillRect(c.x, c.y, c.w, c.h);
+  g.fillStyle = '#8c7a50';
+  for (let i = 0; i < c.w; i += 12) g.fillRect(c.x + i, c.y, 2, c.h);
+  g.fillStyle = 'rgba(0,0,0,0.3)'; g.fillRect(c.x, c.y + c.h - 3, c.w, 3);
+}
+
+function drawCont(c, near) {
+  const x = c.x, y = c.y, w = c.w, h = c.h;
+  if (c.opened) {
+    if (drawSpr('cont_' + c.kind + '_open', x, y, w, h, false)) return;
+    g.fillStyle = '#2a1d12'; g.fillRect(x, y+h*0.5, w, h*0.5);
+    g.fillStyle = '#4a3520'; g.fillRect(x, y+2, w, h*0.3);
+    return;
+  }
+  if (!drawSpr('cont_' + c.kind, x, y, w, h, false)) {
+    g.fillStyle = c.col; g.fillRect(x, y, w, h);
+    g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(x, y+h*0.45, w, 3);
+    if (c.kind === 'cofre') { g.fillStyle = '#d4af37'; g.beginPath(); g.arc(x+w/2, y+h/2, 4, 0, 6.3); g.fill(); }
+  }
+  if (c.prog > 0) {
+    g.fillStyle = 'rgba(0,0,0,0.6)'; g.fillRect(x-2, y-12, w+4, 6);
+    g.fillStyle = '#ffd27a'; g.fillRect(x-2, y-12, (w+4) * Math.min(1, c.prog/c.tm), 6);
+  } else if (near) {
+    g.fillStyle = '#fff'; g.font = '12px monospace'; g.textAlign = 'center';
+    g.fillText('segure E', x + w/2, y - 6); g.textAlign = 'left';
+  }
+}
+
+function drawHUD() {
+  g.fillStyle = 'rgba(0,0,0,0.5)'; g.fillRect(12, 12, 250, 96);
+  g.font = 'bold 14px monospace'; g.textAlign = 'left';
+  g.fillStyle = '#fff'; g.fillText('VIDA', 24, 34);
+  for (let i = 0; i < 4; i++) { g.fillStyle = i < P.hp ? '#5ddc6a' : '#333'; g.fillRect(80 + i*36, 22, 30, 14); }
+  g.fillStyle = '#fff'; g.fillText('VIDAS x' + P.lives, 24, 58);
+  g.fillStyle = WEAPONS[wi].col; g.fillText(WEAPONS[wi].name, 24, 80);
+  drawSpr(['icon_revolver','icon_rifle','icon_shotgun','icon_mg'][wi], 176, 60, 48, 32, false);
+  g.fillStyle = '#fff'; g.fillText('MUNICAO ' + (ammo[wi] === Infinity ? 'INF' : ammo[wi]), 24, 98);
+
+  g.textAlign = 'right'; g.fillStyle = '#fff';
+  g.fillText('PONTOS ' + score, W-16, 30);
+  g.fillText('ABATES ' + kills, W-16, 50);
+  g.fillText('MOCHILA ' + P.bag.filter(Boolean).length + '/' + BAG_SLOTS, W-16, 70);
+  g.textAlign = 'left';
+
+  if (bossOn && !boss.dead) {
+    g.fillStyle = 'rgba(0,0,0,0.5)'; g.fillRect(W/2-210, 12, 420, 36);
+    g.fillStyle = '#333'; g.fillRect(W/2-190, 34, 380, 8);
+    g.fillStyle = '#e0454f'; g.fillRect(W/2-190, 34, 380*Math.max(0, boss.hp/boss.maxHp), 8);
+    g.fillStyle = '#fff'; g.textAlign = 'center'; g.fillText('GENERAL TORRE', W/2, 28);
+    g.textAlign = 'left';
+  } else {
+    g.fillStyle = '#fff'; g.textAlign = 'center'; g.font = 'bold 14px monospace';
+    g.fillText('FASE ' + (STAGE_IDX+1) + ' · ' + STAGE.name, W/2, 26);
+    g.textAlign = 'left';
+  }
+}
+
+function drawMsgs() {
+  g.font = '14px monospace'; g.textAlign = 'left';
+  msgs.forEach((m, i) => { g.fillStyle = `rgba(255,255,255,${Math.min(1, m.life)})`; g.fillText(m.t, 24, H - 30 - i*20); });
+}
+function drawBag() {
+  g.fillStyle = 'rgba(0,0,0,0.7)'; g.fillRect(0, 0, W, H);
+  g.fillStyle = '#1d222a'; g.fillRect(180, 70, 600, 400);
+  g.fillStyle = '#fff'; g.font = 'bold 22px monospace'; g.textAlign = 'center';
+  g.fillText('MOCHILA', W/2, 110);
+  g.font = '14px monospace'; g.textAlign = 'left';
+  for (let i = 0; i < BAG_SLOTS; i++) {
+    const cx = 200 + (i%4)*140, cy = 140 + Math.floor(i/4)*100, s = P.bag[i];
+    g.fillStyle = '#2e3640'; g.fillRect(cx, cy, 126, 84);
+    if (s) {
+      g.fillStyle = ITEM[s.id].col; g.fillRect(cx+8, cy+8, 20, 20);
+      g.fillStyle = '#fff'; g.fillText(ITEM[s.id].name, cx+36, cy+22);
+      g.fillText('x' + s.n, cx+8, cy+64);
+    } else {
+      g.fillStyle = '#55606d'; g.fillText('vazio', cx+8, cy+50);
+    }
+  }
+  g.fillStyle = '#ccc'; g.textAlign = 'center';
+  g.fillText('Q: kit médico  |  F: munição da arma atual  |  Tab: fechar', W/2, 500);
+  g.textAlign = 'left';
+}
+
+function overlay(title, lines, a = 0.6) {
+  g.fillStyle = `rgba(0,0,0,${a})`; g.fillRect(0, 0, W, H);
+  g.textAlign = 'center'; g.fillStyle = '#fff';
+  g.shadowColor = '#000'; g.shadowBlur = 10;
+  g.font = 'bold 56px monospace'; g.fillText(title, W/2, 200);
+  g.shadowBlur = 0;
+  g.font = 'bold 18px monospace';
+  g.shadowColor = '#000'; g.shadowBlur = 6;
+  lines.forEach((l, i) => g.fillText(l, W/2, 290 + i*28));
+  g.shadowBlur = 0;
+  g.textAlign = 'left';
+}
+
+function render() {
+  g.save();
+  if (shake > 0) g.translate((Math.random()-0.5)*8, (Math.random()-0.5)*8);
+  if (state === 'title') {
+    // Arte da tela inicial já traz o logo. Só o painel de controles fica por cima.
+    if (drawFullBg('title_screen')) {
+      g.fillStyle = 'rgba(0,0,0,0.65)'; g.fillRect(0, H-84, W, 84);
+      g.textAlign = 'center';
+      g.fillStyle = '#fff'; g.font = '14px monospace';
+      g.fillText('A/D ou setas: mover   |   W/S: mirar   |   S agachado: mira à frente', W/2, H-58);
+      g.fillText('Espaço ou K: pular   |   J ou X: atirar   |   1 2 3 4: trocar arma', W/2, H-36);
+      g.fillStyle = '#ffd27a'; g.font = 'bold 16px monospace';
+      g.fillText('Pressione ENTER para começar', W/2, H-14);
+      g.textAlign = 'left';
+    } else {
+      drawProcBG(0, STAGES[0]);
+      overlay('PELOTÃO ZERO', ['A/D ou setas: mover   |   W/S: mirar   |   S agachado: mira à frente', 'Espaço ou K: pular   |   J ou X: atirar   |   1 2 3 4: trocar arma', '', 'Pressione ENTER para começar'], 0.35);
+    }
+  } else {
+    drawStageBG(cam);
+    drawWorld();
+    drawHUD();
+    drawMsgs();
+    if (bagOpen) drawBag();
+    if (state === 'over') overlay('FIM DE JOGO', ['Pontos: ' + score + '   Abates: ' + kills, '', 'R para recomeçar']);
+    if (state === 'win')  overlay('MISSÃO CUMPRIDA', ['Pontos: ' + score + '   Abates: ' + kills, '', 'R para jogar de novo']);
+    if (state === 'stageclear') {
+      const next = STAGES[STAGE_IDX + 1];
+      overlay('FASE ' + (STAGE_IDX+1) + ' CONCLUÍDA', [
+        'Pontos: ' + score + '   Abates: ' + kills, '',
+        'Próxima: ' + next.name + '   |   ENTER para continuar'
+      ]);
+    }
+  }
+  g.restore();
+}
+
+// ---------- Loop ----------
+let last = 0;
+function frame(ts) {
+  const dt = Math.min((ts - last) / 1000, 1/30);
+  last = ts;
+  if (state === 'play' && !bagOpen) update(dt);
+  render();
+  requestAnimationFrame(frame);
+}
+P = makePlayer();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

@@ -1,0 +1,21 @@
+Sprites do Pelotão Zero
+
+Coloque os PNG nesta pasta com estes nomes. Sem o arquivo, o jogo usa formas.
+Tamanho lógico do jogo (px). Gere em 4x e reduza, ou entregue já no tamanho.
+Fundo transparente. Personagens voltados para a direita (o jogo espelha quando precisa).
+
+player_idle.png       22x36   jogador em pé
+player_crouch.png     22x22   jogador agachado
+enemy_soldier.png     24x36   soldado
+enemy_heavy.png       32x44   pesado com escudo
+enemy_turret.png      30x28   torreta
+boss_general.png      96x130  chefe
+cover_sandbag.png     60x18   saco de areia
+cont_bau.png          36x22   baú
+cont_mala.png         26x22   mala
+cont_caixa.png        28x26   caixa
+cont_cofre.png        30x28   cofre
+pick_spread.png       14x12   caixa de cartucho
+pick_mg.png           14x12   caixa de munição MG
+
+Animação: o jogo usa um quadro por sprite. Quadros extras entram depois.
