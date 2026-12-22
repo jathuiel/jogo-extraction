@@ -147,3 +147,17 @@ test('mochila só se perde quando as vidas acabam', async () => {
   });
   assert.deepStrictEqual(r, {itens: [1, 1, 1, 0], fim: true});
 });
+
+test('tiro reto de pé acerta todos os tipos de inimigo no mesmo piso', async () => {
+  const erraram = await comJogo(() => ['s', 'h', 't'].filter(t => {
+    startGame(); enemies = []; SPAWNS.length = 0; COVERS.length = 0; bullets = [];
+    for (const k in K) K[k] = false;
+    Object.assign(P, {x: 200, y: FL - 36, ground: true, face: 1});
+    const e = mkEnemy(t, 400, FL - (t === 't' ? 28 : t === 'h' ? 44 : 36));
+    enemies = [e];
+    const hp = e.hp; K.KeyJ = true;
+    for (let i = 0; i < 40; i++) { P.invul = 9; update(1 / 60); }
+    return !(e.hp < hp);
+  }));
+  assert.deepStrictEqual(erraram, []);
+});

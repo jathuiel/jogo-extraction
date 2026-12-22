@@ -243,12 +243,18 @@ function fire() {
   P.cd = w.cd;
   if (ammo[wi] !== Infinity) ammo[wi]--;
   const ang0 = Math.atan2(P.ay, P.ax);
-  const ox = P.x + P.w/2 + P.ax*14, oy = P.y + P.h*0.4 + P.ay*14;
+  // Cano desenhado no sprite: [px à frente do centro, px acima dos pés].
+  const up = P.ay < -0.3, down = P.ay > 0.3, side = Math.abs(P.ax) > 0.3;
+  const [mx, my] = P.crouch ? [20, 15] : up ? (side ? [20, 57] : [4, 67])
+                 : down ? (side ? [23, 17] : [3, 13]) : [28, 32];
+  const face = P.face, cx = P.x + P.w/2, feet = P.y + P.h;
+  // No tiro reto o x da bala fica perto do corpo, para acertar inimigo colado.
+  const ox = (up || down) ? cx + face*mx : cx + face*14, oy = feet - my;
   for (let i = 0; i < w.pellets; i++) {
     const a = ang0 + (i - (w.pellets-1)/2) * w.spread + (Math.random()-0.5) * w.jit;
     bullets.push({x:ox, y:oy, vx:Math.cos(a)*w.speed, vy:Math.sin(a)*w.speed, pen:w.pen, col:w.col, life:1.2});
   }
-  parts.push({x:ox, y:oy, vx:0, vy:0, life:0.08, col:'#fff7b0', sz:8});
+  parts.push({x:cx + face*mx, y:oy, vx:0, vy:0, life:0.08, col:'#fff7b0', sz:8});
 }
 
 function updPlayer(dt) {
@@ -389,7 +395,7 @@ function updBullets(dt) {
     if (b.y > FL && onFloor(b.x)) { b.life = 0; continue; }
     if (coverHit(b.x, b.y, b.vx, b.vy)) { b.life = 0; continue; }
     for (const e of enemies) {
-      if (e.alive && b.x >= e.x && b.x <= e.x+e.w && b.y >= e.y && b.y <= e.y+e.h) { damage(e, b.pen); b.life = 0; break; }
+      if (e.alive && b.x >= e.x && b.x <= e.x+e.w && b.y >= e.y - (e.t === 't' ? 6 : 0) && b.y <= e.y+e.h) { damage(e, b.pen); b.life = 0; break; }
     }
     if (b.life > 0 && !boss.dead && b.x >= boss.x && b.x <= boss.x+boss.w && b.y >= boss.y && b.y <= boss.y+boss.h) {
       damageBoss(b.pen); b.life = 0;
@@ -606,7 +612,7 @@ function drawBoss() {
 function playerFrame(p) {
   if (p.dead) return 'death' + Math.max(0, Math.min(3, Math.floor((1.6 - p.deathT) / 0.2)));
   if (p.hurtT > 0) return 'hurt';
-  if (p.crouch) return p.cd > 0 ? 'crouch_fire' : 'crouch';
+  if (p.crouch) return 'crouch';
   const up = p.ay < -0.3, down = p.ay > 0.3, side = Math.abs(p.ax) > 0.3;
   if (up) return side ? 'aim_ur' : 'aim_u';
   if (down) return side ? 'aim_dr' : 'aim_d';
