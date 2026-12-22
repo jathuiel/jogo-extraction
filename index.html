@@ -11,6 +11,7 @@ canvas{width:min(100vw,calc(100vh*16/9));height:auto;background:#000;image-rende
 </head>
 <body>
 <canvas id="c" width="960" height="540"></canvas>
+<script src="audio.js"></script>
 <script>
 // Pelotão Zero. Fases em STAGES: cada uma tem fundo, cenário, inimigos e recipientes próprios.
 const W = 960, H = 540, FL = 460, GRAV = 1500, BAG_SLOTS = 12;
@@ -65,6 +66,17 @@ function drawLit(n, x, y, w, h, flip) {
 }
 const sprLoaded = () => { const v = Object.values(SPR); return v.filter(i => i.complete).length / v.length; };
 
+// Som em audio.js. Sem o arquivo, o jogo segue mudo.
+const HAS_SND = typeof AUDIO !== 'undefined';
+const snd = n => { if (HAS_SND) AUDIO.sfx(n); };
+let sndPaused = false;
+function syncAudio() {
+  if (!HAS_SND) return;
+  const p = paused && state === 'play';
+  if (p !== sndPaused) { sndPaused = p; AUDIO.pause(p); }
+  AUDIO.music(state !== 'play' || boss.dead ? null : bossOn ? 'chefe' : STAGE.music);
+}
+
 // Preenche uma área com a textura repetida (tile). Retorna false se o PNG não carregou.
 const PAT = {};
 function fillPat(n, x, y, w, h) {
@@ -99,10 +111,10 @@ let P, enemies = [], bullets = [], ebul = [], pick = [], parts = [], fx = [], ca
 let boss, bossOn = false, jumpHeld = false, shake = 0, score = 0, kills = 0, busy = false, bagOpen = false, bagSel = 0, paused = false, msgs = [];
 
 const WEAPONS = [
-  {name:'REVÓLVER',      cd:0.35,  pen:2, pellets:1, spread:0,    jit:0.01,  speed:600, col:'#f0e0a0'},
-  {name:'FUZIL',         cd:0.20,  pen:3, pellets:1, spread:0,    jit:0.012, speed:640, col:'#ffe27a'},
-  {name:'ESPINGARDA',    cd:0.70,  pen:1, pellets:5, spread:0.11, jit:0.02,  speed:560, col:'#ffb070'},
-  {name:'METRALHADORA',  cd:0.075, pen:1, pellets:1, spread:0,    jit:0.06,  speed:720, col:'#8ff0ff'}
+  {name:'REVÓLVER',      snd:'revolver',     cd:0.35,  pen:2, pellets:1, spread:0,    jit:0.01,  speed:600, col:'#f0e0a0'},
+  {name:'FUZIL',         snd:'fuzil',        cd:0.20,  pen:3, pellets:1, spread:0,    jit:0.012, speed:640, col:'#ffe27a'},
+  {name:'ESPINGARDA',    snd:'espingarda',   cd:0.70,  pen:1, pellets:5, spread:0.11, jit:0.02,  speed:560, col:'#ffb070'},
+  {name:'METRALHADORA',  snd:'metralhadora', cd:0.075, pen:1, pellets:1, spread:0,    jit:0.06,  speed:720, col:'#8ff0ff'}
 ];
 const ET = {
   s:{w:24, h:36, hp:2, armor:1, score:100, cd:1.6, bsp:260, spd:55, col:'#6b7d3a'},
@@ -132,7 +144,7 @@ const LOOT = [
 // bgImg: nome do PNG em sprites/ usado como fundo em espelho (sem costura). Sem ele, usa sky.
 const STAGES = [
   {
-    name: 'AQUEDUTO', len: 6400,
+    name: 'AQUEDUTO', music: 'fase1', len: 6400,
     boss: {name:'GENERAL TORRE', spr:'boss_general', hp:30, fan:1.6, n:7, line:3.0, burst:3, rage:1}, bgImg: 'title_bg', sky: ['#1b2c4a','#c96f3c','#f0b25a'],
     floors: [[0,1100],[1220,2300],[2420,3500],[3620,4700],[4820,6400]],
     plats: [
@@ -154,7 +166,7 @@ const STAGES = [
             {x:3250,spr:'tx_bush',w:72,h:56,col:'#3f7a3a'},{x:4250,spr:'tx_bush',w:72,h:56,col:'#3f7a3a'},{x:5500,spr:'tx_bush',w:72,h:56,col:'#3f7a3a'}]
   },
   {
-    name: 'RUÍNAS', len: 5600,
+    name: 'RUÍNAS', music: 'fase2', len: 5600,
     boss: {name:'CORONEL BIGORNA', spr:'boss_coronel', hp:40, fan:1.5, n:7, line:2.6, burst:4, rage:0.7}, bgImg: 'stage2_bg', platImg: 'tx_plat_crate', sky: ['#2a1a3a','#6a3a5a','#c07a5a'],
     floors: [[0,1000],[1120,2100],[2220,3150],[3270,4200],[4320,5600]],
     plats: [
@@ -224,6 +236,10 @@ addEventListener('keydown', e => {
   if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','Tab'].includes(e.code)) e.preventDefault();
   K[e.code] = true;
   if (e.repeat) return;
+  if (HAS_SND) {
+    AUDIO.unlock();
+    if (e.code === 'KeyM') { const m = AUDIO.toggle(); if (state === 'play') msg(m ? 'Som desligado' : 'Som ligado'); }
+  }
   if (e.code === 'Enter' && state === 'title') { if (sprLoaded() === 1) startGame(); }
   else if (e.code === 'Enter' && state === 'stageclear') nextStage();
   if (e.code === 'KeyR' && (state === 'over' || state === 'win')) startGame();
@@ -263,6 +279,7 @@ function addFx(k, x, y, s = 1) { fx.push({k, x, y, s, t:0}); }
 function msg(t) { msgs.push({t, life:2.5}); }
 function die() {
   if (P.dead) return;
+  snd('morte');
   P.dead = true; P.deathT = 1.6; P.over = P.lives <= 0;
   if (!P.over) P.lives--;
   // Mochila só se perde quando as vidas acabam.
@@ -273,6 +290,7 @@ function die() {
 }
 function hurt() {
   if (P.dead || P.invul > 0) return;
+  if (P.hp > 1) snd('dano');
   P.hp--; P.invul = 1.2; P.hurtT = 0.25; shake = 0.15;
   if (activeC) { activeC.prog = 0; activeC = null; busy = false; }
   if (P.hp <= 0) die();
@@ -285,11 +303,12 @@ function respawn() {
 }
 function shootAt(sx, sy, tx, ty, spd, off) {
   const a = Math.atan2(ty - sy, tx - sx) + (off || 0);
+  snd('tiro_inimigo');
   ebul.push({x:sx, y:sy, vx:Math.cos(a)*spd, vy:Math.sin(a)*spd, life:1});
 }
 function fire() {
   const w = WEAPONS[wi];
-  P.cd = w.cd;
+  P.cd = w.cd; snd(w.snd);
   if (ammo[wi] !== Infinity) ammo[wi]--;
   const ang0 = Math.atan2(P.ay, P.ax);
   // Cano desenhado no sprite: [px à frente do centro, px acima dos pés].
@@ -330,7 +349,7 @@ function updPlayer(dt) {
   const ix = (R?1:0) - (L?1:0);
   p.vx = wantCrouch ? 0 : ix * 200;
   if (ix) p.face = ix;
-  if (J && !jumpHeld && p.ground && !wantCrouch) { p.vy = -520; p.ground = false; }
+  if (J && !jumpHeld && p.ground && !wantCrouch) { p.vy = -520; p.ground = false; snd('pulo'); }
   jumpHeld = !!J;
 
   const ob = p.y + p.h, wasAir = !p.ground, vy0 = p.vy;
@@ -371,6 +390,7 @@ function damage(e, pen) {
   e.hp -= pen >= e.armor ? 1 : 0.5;
   e.flash = 0.08;
   if (e.hp <= 0) {
+    snd('explosao');
     e.alive = false; score += e.score; kills++;
     explode(e.x + e.w/2, e.y + e.h/2, e.col, 8); addFx('boom', e.x + e.w/2, e.y + e.h/2 - 6);
     if (e.t !== 't' && Math.random() < 0.3) pick.push({x:e.x + e.w/2 - 7, y:FL-14, k: Math.random()<0.5 ? 1 : 2});
@@ -382,6 +402,7 @@ function damageBoss(pen) {
   b.hp -= pen >= b.armor ? 1 : 0.5;
   b.flash = 0.08;
   if (b.hp <= 0) {
+    snd('explosao_grande');
     b.dead = true; b.dyingT = 2.5; score += 5000;
     explode(b.x + b.w/2, b.y + b.h/2, '#ff8a3d', 40); addFx('boom', b.x + b.w/2, b.y + b.h/2, 2.5);
     ebul = []; shake = 0.5;
@@ -417,8 +438,9 @@ function updBoss(dt) {
   const b = boss;
   if (b.dead) {
     b.dyingT -= dt;
-    if (Math.random() < dt*7) addFx('boom', b.x + Math.random()*b.w, b.y + b.h*(0.4 + Math.random()*0.6), 0.6 + Math.random()*0.7);
+    if (Math.random() < dt*7) snd('explosao'), addFx('boom', b.x + Math.random()*b.w, b.y + b.h*(0.4 + Math.random()*0.6), 0.6 + Math.random()*0.7);
     if (b.dyingT <= 0 && state === 'play') {
+      snd('fase');
       if (STAGE_IDX < STAGES.length - 1) state = 'stageclear'; else endGame('win');
     }
     return;
@@ -453,10 +475,10 @@ function updBullets(dt) {
     if (b.y > FL && onFloor(b.x)) { b.life = 0; continue; }
     if (coverHit(b.x, b.y, b.vx, b.vy)) { b.life = 0; addFx('spark', b.x, b.y); continue; }
     for (const e of enemies) {
-      if (e.alive && b.x >= e.x && b.x <= e.x+e.w && b.y >= e.y - (e.t === 't' ? 6 : e.h*0.5) && b.y <= e.y+e.h) { damage(e, b.pen); b.life = 0; addFx('spark', b.x, b.y); break; }
+      if (e.alive && b.x >= e.x && b.x <= e.x+e.w && b.y >= e.y - (e.t === 't' ? 6 : e.h*0.5) && b.y <= e.y+e.h) { damage(e, b.pen); b.life = 0; snd('impacto'); addFx('spark', b.x, b.y); break; }
     }
     if (b.life > 0 && !boss.dead && b.x >= boss.x && b.x <= boss.x+boss.w && b.y >= boss.y && b.y <= boss.y+boss.h) {
-      damageBoss(b.pen); b.life = 0; addFx('spark', b.x, b.y);
+      damageBoss(b.pen); b.life = 0; snd('impacto'); addFx('spark', b.x, b.y);
     }
   }
   bullets = bullets.filter(b => b.life > 0 && b.x > cam-100 && b.x < cam+W+100 && b.y > -40 && b.y < H+40);
@@ -470,7 +492,7 @@ function updBullets(dt) {
 function updMisc(dt) {
   for (const k of pick) {
     if (!k.got && !P.dead && P.x < k.x+14 && P.x+P.w > k.x && P.y < k.y+12 && P.y+P.h > k.y) {
-      k.got = true;
+      k.got = true; snd('item');
       if (k.k === 1) ammo[2] += 12; else ammo[3] += 60;
     }
   }
@@ -520,6 +542,7 @@ function useMed() {
   const i = P.bag.findIndex(s => s && s.id === 'med');
   if (i < 0) return msg('Sem kit médico na mochila');
   if (P.hp >= 4) return msg('Vida já está cheia');
+  snd('cura');
   P.hp = Math.min(4, P.hp + 2); takeBag(i, 1); msg('Kit médico usado: +2 de vida');
 }
 const AMMO_ID = {1:'rif', 2:'sp', 3:'mg'};
@@ -532,7 +555,7 @@ function selWeapon(i) {
   msg('Sem munição: ' + WEAPONS[i].name);
 }
 function dryFire() {
-  P.cd = 0.4;
+  P.cd = 0.4; snd('vazio');
   if (bagHas(AMMO_ID[wi])) return msg('Arma vazia: F recarrega');
   msg('Sem munição: ' + WEAPONS[wi].name); wi = 0;
 }
@@ -542,6 +565,7 @@ function useAmmo() {
   if (!id) return msg('Revólver não usa munição da mochila');
   const i = P.bag.findIndex(s => s && s.id === id);
   if (i < 0) return msg('Sem munição para esta arma');
+  snd('item');
   const n = P.bag[i].n; ammo[wi] += n; P.bag[i] = null; msg('+' + n + ' munição carregada');
 }
 function nearCont() {
@@ -565,6 +589,7 @@ function openCont(c) {
 }
 // O que não cabe na mochila fica no recipiente.
 function takeLoot(c) {
+  snd('bau');
   for (const l of c.loot) {
     const left = addBag(l.id, l.n);
     if (l.n > left) msg('+' + (l.n - left) + ' ' + ITEM[l.id].name);
@@ -853,7 +878,8 @@ function overlay(title, lines, a = 0.6) {
 const HELP = [
   'A/D ou setas: mover   |   W/S: mirar   |   S no chão: agachar',
   'Espaço ou K: pular   |   J ou X: atirar   |   1 2 3 4: trocar arma',
-  'Segurar E: abrir baú   |   Tab: mochila   |   Q: kit médico   |   F: recarregar   |   P: pausa'
+  'Segurar E: abrir baú   |   Tab: mochila   |   Q: kit médico   |   F: recarregar',
+  'P ou Esc: pausa   |   M: som'
 ];
 
 const RESULT = () => ['Pontos: ' + score + '   Abates: ' + kills, newBest ? 'NOVO RECORDE!' : 'Recorde: ' + best, ''];
@@ -864,10 +890,10 @@ function render() {
   if (state === 'title') {
     // Arte da tela inicial já traz o logo. Só o painel de controles fica por cima.
     if (drawFullBg('title_screen')) {
-      g.fillStyle = 'rgba(0,0,0,0.65)'; g.fillRect(0, H-108, W, 108);
+      g.fillStyle = 'rgba(0,0,0,0.65)'; g.fillRect(0, H-128, W, 128);
       g.textAlign = 'center';
       g.fillStyle = '#fff'; g.font = '14px monospace';
-      HELP.forEach((l, i) => g.fillText(l, W/2, H-84 + i*22));
+      HELP.forEach((l, i) => g.fillText(l, W/2, H-106 + i*22));
       g.fillStyle = '#ffd27a'; g.font = 'bold 16px monospace';
       const ld = sprLoaded();
       g.fillText(ld < 1 ? 'Carregando ' + Math.floor(ld*100) + '%' : 'Pressione ENTER para começar' + (best ? '   |   Recorde: ' + best : ''), W/2, H-14);
@@ -901,6 +927,7 @@ let last = 0;
 function frame(ts) {
   const dt = Math.min((ts - last) / 1000, 1/30);
   last = ts;
+  syncAudio();
   if (state === 'play' && !bagOpen && !paused) update(dt);
   render();
   requestAnimationFrame(frame);

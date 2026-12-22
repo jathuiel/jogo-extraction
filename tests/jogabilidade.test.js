@@ -258,3 +258,32 @@ test('o que não cabe na mochila fica no recipiente', async () => {
   });
   assert.deepStrictEqual(r, {cheia: false, sobra: true, depois: true, pegou: true});
 });
+
+test('som: música segue o estado e o jogo roda sem WebAudio', async () => {
+  for (const semAudio of [false, true]) {
+    const page = await browser.newPage();
+    const erros = [];
+    page.on('pageerror', e => erros.push(e.message));
+    if (semAudio) await page.addInitScript(() => { delete window.AudioContext; delete window.webkitAudioContext; });
+    try {
+      await page.goto(GAME);
+      await page.waitForLoadState('load');
+      const musicas = await page.evaluate(async () => {
+        const espera = () => new Promise(ok => setTimeout(ok, 80));
+        const pedidas = [], tocar = AUDIO.music, efeitos = new Set(), sfx = AUDIO.sfx;
+        AUDIO.music = n => { if (pedidas.at(-1) !== n) pedidas.push(n); tocar(n); };
+        AUDIO.sfx = n => { efeitos.add(n); sfx(n); };
+        dispatchEvent(new KeyboardEvent('keydown', {code: 'Enter'}));
+        await espera();
+        for (let i = 0; i < 4; i++) { wi = i; fire(); }
+        bossOn = true; await espera();
+        while (!boss.dead) damageBoss(3);
+        await espera();
+        nextStage(); await espera();
+        return {pedidas, tiros: ['revolver', 'fuzil', 'espingarda', 'metralhadora'].every(n => efeitos.has(n))};
+      });
+      assert.deepStrictEqual(musicas, {pedidas: ['fase1', 'chefe', null, 'fase2'], tiros: true});
+      assert.deepStrictEqual(erros, []);
+    } finally { await page.close(); }
+  }
+});
