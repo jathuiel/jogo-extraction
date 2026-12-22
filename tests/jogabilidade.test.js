@@ -176,3 +176,42 @@ test('saco de areia protege o jogador agachado de soldado e torreta', async () =
   })).filter(Boolean));
   assert.deepStrictEqual(acertos, []);
 });
+
+test('perder o foco solta as teclas e pausa; P continua', async () => {
+  const r = await comJogo(async () => {
+    const tecla = code => dispatchEvent(new KeyboardEvent('keydown', {code}));
+    const espera = () => new Promise(ok => setTimeout(ok, 200));
+    startGame(); tecla('KeyD');
+    dispatchEvent(new Event('blur'));
+    const solta = !K.KeyD, pausou = paused, x = P.x, y = P.y;
+    await espera();
+    const parado = P.x === x && P.y === y;
+    tecla('KeyP');
+    await espera();
+    return {solta, pausou, parado, voltou: !paused && P.y !== y};
+  });
+  assert.deepStrictEqual(r, {solta: true, pausou: true, parado: true, voltou: true});
+});
+
+test('arma vazia: carrega da mochila ou volta ao revólver', async () => {
+  const r = await comJogo(() => {
+    startGame(); ammo[2] = 0;
+    selWeapon(2); const semReserva = wi;
+    addBag('sp', 10); selWeapon(2); const comReserva = [wi, ammo[2]];
+    ammo[2] = 0; dryFire();
+    return {semReserva, comReserva, seca: wi};
+  });
+  assert.deepStrictEqual(r, {semReserva: 0, comReserva: [2, 10], seca: 0});
+});
+
+test('depois do respawn, segurar a tecla não joga o jogador no vão', async () => {
+  const r = await comJogo(() => {
+    startGame(); enemies = []; SPAWNS.length = 0;
+    P.safeX = 1040; respawn(); K.KeyD = true;
+    for (let i = 0; i < 240; i++) update(1 / 60);
+    const preso = P.x;
+    K.KeyD = false; update(1 / 60); K.KeyD = true; update(1 / 60);
+    return {preso, anda: P.x > preso};
+  });
+  assert.deepStrictEqual(r, {preso: 1040, anda: true});
+});

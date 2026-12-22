@@ -68,7 +68,7 @@ let state = 'title';
 let LW = 6400, FLOORS = [], PLATS = [], SURF = [], SPAWNS = [], spawnI = 0;
 let COVERS = [], decor = [], STAGE = null, STAGE_IDX = 0, containers = [], activeC = null;
 let P, enemies = [], bullets = [], ebul = [], pick = [], parts = [], cam = 0, ammo, wi = 0;
-let boss, bossOn = false, jumpHeld = false, shake = 0, score = 0, kills = 0, busy = false, bagOpen = false, msgs = [];
+let boss, bossOn = false, jumpHeld = false, shake = 0, score = 0, kills = 0, busy = false, bagOpen = false, paused = false, msgs = [];
 
 const WEAPONS = [
   {name:'REVÓLVER',      cd:0.35,  pen:2, pellets:1, spread:0,    jit:0.01,  speed:600, col:'#f0e0a0'},
@@ -174,6 +174,7 @@ function loadStage(i) {
   containers = STAGE.conts.map(mkCont);
   enemies = []; bullets = []; ebul = []; pick = []; parts = [];
   activeC = null; busy = false; cam = 0; bossOn = false; jumpHeld = false;
+  msgs = []; shake = 0; paused = false; bagOpen = false;
   boss = {x:LW-410, y:312, w:96, h:130, hp:30, maxHp:30, armor:3, t:0, cd:1.2, line:2.5,
           burst:0, bt:0, dead:false, dyingT:0, flash:0};
   P.x = 120; P.y = FL-120; P.vx = 0; P.vy = 0; P.ground = false; P.safeX = 120;
@@ -181,7 +182,7 @@ function loadStage(i) {
 }
 function startGame() {
   P = makePlayer(); ammo = [Infinity, 30, 30, 120]; wi = 0;
-  score = 0; kills = 0; msgs = []; bagOpen = false; shake = 0;
+  score = 0; kills = 0;
   loadStage(0); state = 'play';
 }
 function nextStage() {
@@ -196,14 +197,22 @@ addEventListener('keydown', e => {
   else if (e.code === 'Enter' && state === 'stageclear') nextStage();
   if (e.code === 'KeyR' && (state === 'over' || state === 'win')) startGame();
   if (state === 'play') {
+    if (e.code === 'Escape' && bagOpen) { bagOpen = false; return; }
+    if (e.code === 'KeyP' || e.code === 'Escape') { paused = !paused; return; }
+    if (paused) return;
     if (e.code === 'Tab') bagOpen = !bagOpen;
     if (e.code === 'KeyQ') useMed();
     if (e.code === 'KeyF') useAmmo();
     const idx = {Digit1:0, Digit2:1, Digit3:2, Digit4:3}[e.code];
-    if (idx !== undefined && ammo[idx] > 0) wi = idx;
+    if (idx !== undefined) selWeapon(idx);
   }
 });
 addEventListener('keyup', e => { K[e.code] = false; });
+// Ao perder o foco o navegador não avisa que a tecla foi solta.
+addEventListener('blur', () => {
+  for (const k in K) K[k] = false;
+  if (state === 'play') paused = true;
+});
 
 function onFloor(x) { return FLOORS.some(f => x >= f.x && x <= f.x + f.w); }
 function explode(x, y, col, n) {
@@ -233,7 +242,7 @@ function respawn() {
   P.dead = false; P.hp = 4; P.hurtT = 0; P.invul = 2; P.vx = 0; P.vy = 0; P.h = 36; P.crouch = false; P.ground = false;
   P.x = (bossOn && !boss.dead) ? LW - 700 : (P.safeX ?? 120);
   P.y = FL - 120;
-  jumpHeld = false;
+  jumpHeld = false; P.lock = true;
 }
 function shootAt(sx, sy, tx, ty, spd, off) {
   const a = Math.atan2(ty - sy, tx - sx) + (off || 0);
@@ -268,9 +277,12 @@ function updPlayer(dt) {
   if (p.invul > 0) p.invul -= dt;
   if (p.hurtT > 0) p.hurtT -= dt;
   p.cd -= dt;
-  const L = !busy && (K.KeyA || K.ArrowLeft), R = !busy && (K.KeyD || K.ArrowRight);
+  // Depois do respawn, só anda quando o jogador soltar as teclas. Evita cair de novo no vão.
+  if (p.lock && !(K.KeyA || K.ArrowLeft || K.KeyD || K.ArrowRight || K.Space || K.KeyK)) p.lock = false;
+  const free = !busy && !p.lock;
+  const L = free && (K.KeyA || K.ArrowLeft), R = free && (K.KeyD || K.ArrowRight);
   const U = K.KeyW || K.ArrowUp,   D = K.KeyS || K.ArrowDown;
-  const J = !busy && (K.Space || K.KeyK), F = !busy && (K.KeyJ || K.KeyX);
+  const J = free && (K.Space || K.KeyK), F = !busy && (K.KeyJ || K.KeyX);
 
   const wantCrouch = D && p.ground;
   const nh = wantCrouch ? 22 : 36;
@@ -312,7 +324,7 @@ function updPlayer(dt) {
   const len = Math.hypot(ax, ay);
   p.ax = ax/len; p.ay = ay/len;
 
-  if (F && p.cd <= 0 && ammo[wi] > 0) fire();
+  if (F && p.cd <= 0) { if (ammo[wi] > 0) fire(); else dryFire(); }
 }
 
 function damage(e, pen) {
@@ -467,9 +479,23 @@ function useMed() {
   if (P.hp >= 4) return msg('Vida já está cheia');
   P.hp = Math.min(4, P.hp + 2); takeBag(i, 1); msg('Kit médico usado: +2 de vida');
 }
+const AMMO_ID = {1:'rif', 2:'sp', 3:'mg'};
+const bagHas = id => P.bag.some(s => s && s.id === id);
+// Troca de arma. Vazia, carrega da mochila; sem reserva, não troca.
+function selWeapon(i) {
+  if (P.dead) return;
+  if (ammo[i] > 0) { wi = i; return; }
+  if (bagHas(AMMO_ID[i])) { wi = i; useAmmo(); return; }
+  msg('Sem munição: ' + WEAPONS[i].name);
+}
+function dryFire() {
+  P.cd = 0.4;
+  if (bagHas(AMMO_ID[wi])) return msg('Arma vazia: F recarrega');
+  msg('Sem munição: ' + WEAPONS[wi].name); wi = 0;
+}
 function useAmmo() {
   if (P.dead) return;
-  const id = {1:'rif', 2:'sp', 3:'mg'}[wi];
+  const id = AMMO_ID[wi];
   if (!id) return msg('Revólver não usa munição da mochila');
   const i = P.bag.findIndex(s => s && s.id === id);
   if (i < 0) return msg('Sem munição para esta arma');
@@ -688,12 +714,13 @@ function drawHUD() {
   g.fillStyle = WEAPONS[wi].col; g.fillText(WEAPONS[wi].name, 24, 80);
   g.fillStyle = 'rgba(0,0,0,0.7)'; g.fillRect(170, 56, 60, 40);
   drawSpr(['icon_revolver','icon_rifle','icon_shotgun','icon_mg'][wi], 176, 60, 48, 32, false);
-  g.fillStyle = '#fff'; g.fillText('MUNICAO ' + (ammo[wi] === Infinity ? 'INF' : ammo[wi]), 24, 98);
+  g.fillStyle = '#fff'; g.fillText('MUNIÇÃO ' + (ammo[wi] === Infinity ? 'INF' : ammo[wi]), 24, 98);
 
+  g.fillStyle = 'rgba(0,0,0,0.5)'; g.fillRect(W-162, 12, 150, 66);
   g.textAlign = 'right'; g.fillStyle = '#fff';
-  g.fillText('PONTOS ' + score, W-16, 30);
-  g.fillText('ABATES ' + kills, W-16, 50);
-  g.fillText('MOCHILA ' + P.bag.filter(Boolean).length + '/' + BAG_SLOTS, W-16, 70);
+  g.fillText('PONTOS ' + score, W-24, 32);
+  g.fillText('ABATES ' + kills, W-24, 51);
+  g.fillText('MOCHILA ' + P.bag.filter(Boolean).length + '/' + BAG_SLOTS, W-24, 70);
   g.textAlign = 'left';
 
   if (bossOn && !boss.dead) {
@@ -741,12 +768,18 @@ function overlay(title, lines, a = 0.6) {
   g.shadowColor = '#000'; g.shadowBlur = 10;
   g.font = 'bold 56px monospace'; g.fillText(title, W/2, 200);
   g.shadowBlur = 0;
-  g.font = 'bold 18px monospace';
+  g.font = 'bold 16px monospace';
   g.shadowColor = '#000'; g.shadowBlur = 6;
   lines.forEach((l, i) => g.fillText(l, W/2, 290 + i*28));
   g.shadowBlur = 0;
   g.textAlign = 'left';
 }
+
+const HELP = [
+  'A/D ou setas: mover   |   W/S: mirar   |   S no chão: agachar',
+  'Espaço ou K: pular   |   J ou X: atirar   |   1 2 3 4: trocar arma',
+  'Segurar E: abrir baú   |   Tab: mochila   |   Q: kit médico   |   F: recarregar   |   P: pausa'
+];
 
 function render() {
   g.save();
@@ -754,17 +787,16 @@ function render() {
   if (state === 'title') {
     // Arte da tela inicial já traz o logo. Só o painel de controles fica por cima.
     if (drawFullBg('title_screen')) {
-      g.fillStyle = 'rgba(0,0,0,0.65)'; g.fillRect(0, H-84, W, 84);
+      g.fillStyle = 'rgba(0,0,0,0.65)'; g.fillRect(0, H-108, W, 108);
       g.textAlign = 'center';
       g.fillStyle = '#fff'; g.font = '14px monospace';
-      g.fillText('A/D ou setas: mover   |   W/S: mirar   |   S agachado: mira à frente', W/2, H-58);
-      g.fillText('Espaço ou K: pular   |   J ou X: atirar   |   1 2 3 4: trocar arma', W/2, H-36);
+      HELP.forEach((l, i) => g.fillText(l, W/2, H-84 + i*22));
       g.fillStyle = '#ffd27a'; g.font = 'bold 16px monospace';
       g.fillText('Pressione ENTER para começar', W/2, H-14);
       g.textAlign = 'left';
     } else {
       drawProcBG(0, STAGES[0]);
-      overlay('PELOTÃO ZERO', ['A/D ou setas: mover   |   W/S: mirar   |   S agachado: mira à frente', 'Espaço ou K: pular   |   J ou X: atirar   |   1 2 3 4: trocar arma', '', 'Pressione ENTER para começar'], 0.35);
+      overlay('PELOTÃO ZERO', [...HELP, '', 'Pressione ENTER para começar'], 0.35);
     }
   } else {
     drawStageBG(cam);
@@ -772,6 +804,7 @@ function render() {
     drawHUD();
     drawMsgs();
     if (bagOpen) drawBag();
+    if (paused && state === 'play') overlay('PAUSA', [...HELP, '', 'P ou Esc para continuar'], 0.75);
     if (state === 'over') overlay('FIM DE JOGO', ['Pontos: ' + score + '   Abates: ' + kills, '', 'R para recomeçar']);
     if (state === 'win')  overlay('MISSÃO CUMPRIDA', ['Pontos: ' + score + '   Abates: ' + kills, '', 'R para jogar de novo']);
     if (state === 'stageclear') {
@@ -790,7 +823,7 @@ let last = 0;
 function frame(ts) {
   const dt = Math.min((ts - last) / 1000, 1/30);
   last = ts;
-  if (state === 'play' && !bagOpen) update(dt);
+  if (state === 'play' && !bagOpen && !paused) update(dt);
   render();
   requestAnimationFrame(frame);
 }
