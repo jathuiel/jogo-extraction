@@ -132,3 +132,18 @@ test('cobertura bloqueia o tiro do jogador agachado', async () => {
   }));
   assert.deepStrictEqual(passou, [], 'folgas (px) em que a bala atravessou');
 });
+
+test('mochila só se perde quando as vidas acabam', async () => {
+  const r = await comJogo(() => {
+    startGame();
+    addBag('med', 1);
+    const vidas = P.lives, itens = [];
+    for (let i = 0; i <= vidas; i++) {
+      die();
+      itens.push(P.bag.filter(Boolean).length);
+      if (!P.over) respawn();
+    }
+    return {itens, fim: P.over};
+  });
+  assert.deepStrictEqual(r, {itens: [1, 1, 1, 0], fim: true});
+});

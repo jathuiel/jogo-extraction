@@ -214,7 +214,8 @@ function die() {
   if (P.dead) return;
   P.dead = true; P.deathT = 1.6; P.over = P.lives <= 0;
   if (!P.over) P.lives--;
-  P.bag = Array(BAG_SLOTS).fill(null); msg('Mochila perdida na morte');
+  // Mochila só se perde quando as vidas acabam.
+  if (P.over) { P.bag = Array(BAG_SLOTS).fill(null); msg('Mochila perdida'); }
   if (activeC) { activeC.prog = 0; activeC = null; } busy = false;
   explode(P.x + P.w/2, P.y + P.h/2, '#ffb070', 24);
   shake = 0.3;

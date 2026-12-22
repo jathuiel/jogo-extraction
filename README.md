@@ -40,7 +40,7 @@ Penetração igual ou maior que a armadura causa dano total. Abaixo disso, causa
 
 - **Coberturas:** sacos de areia bloqueiam tiros do jogador e dos inimigos. Agachado, o jogador fica protegido.
 - **Contêineres:** baús, malas, caixas e cofres guardam munição, kits médicos e cartuchos. Abra segurando E.
-- **Mochila:** 12 espaços. Ao morrer, a mochila é perdida.
+- **Mochila:** 12 espaços. Só é perdida quando as vidas acabam (fim de jogo).
 - **Respawn:** o jogador volta no último ponto seguro, no chão.
 
 ## Fases
@@ -85,7 +85,8 @@ O teste abre o jogo real no navegador e verifica:
 - toda plataforma alcançável do chão;
 - robô chega à arena sem cair (sem inimigos);
 - chefe não leva dano antes de ativar;
-- cobertura bloqueia o tiro agachado.
+- cobertura bloqueia o tiro agachado;
+- mochila só se perde no fim de jogo.
 
 Ele não mede dificuldade de combate nem aparência.
 
