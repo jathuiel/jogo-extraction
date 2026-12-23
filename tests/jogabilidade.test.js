@@ -303,3 +303,15 @@ test('cair sobre o saco de areia não puxa o jogador para trás', async () => {
   }));
   assert.deepStrictEqual(r, [[], []]);
 });
+
+test('munição que cai sobre o saco de areia pode ser coletada', async () => {
+  const pegou = await comJogo(() => {
+    startGame(); SPAWNS = []; enemies = [];
+    const c = COVERS[0];
+    dropAmmo(c.x + 20);
+    Object.assign(P, {x: c.x + 15, y: FL - 80, vy: 0, ground: false, invul: 99});
+    for (let i = 0; i < 60; i++) update(1 / 60);
+    return pick.length === 0;
+  });
+  assert.ok(pegou);
+});
