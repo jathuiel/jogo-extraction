@@ -14,7 +14,7 @@ canvas{width:min(100vw,calc(100vh*16/9));height:auto;background:#000;image-rende
 <script src="audio.js"></script>
 <script>
 // Pelotão Zero. Fases em STAGES: cada uma tem fundo, cenário, inimigos e recipientes próprios.
-const W = 960, H = 540, FL = 460, GRAV = 1500, BAG_SLOTS = 12;
+const W = 960, H = 540, FL = 460, GRAV = 1500, BAG_SLOTS = 8;
 const cv = document.getElementById('c'), g = cv.getContext('2d');
 
 // Sprites opcionais em sprites/<nome>.png. Sem arquivo, o jogo desenha formas.
@@ -128,15 +128,15 @@ const CT = {
   cofre: {w:30, h:28, t:3.0, n:[2,3], col:'#5c6670'}
 };
 const ITEM = {
-  sp:  {name:'Cartuchos',      stack:60,  col:'#ffb070'},
-  rif: {name:'Munição fuzil',  stack:120, col:'#ffe27a'},
-  mg:  {name:'Munição MG',     stack:240, col:'#8ff0ff'},
-  med: {name:'Kit médico',     stack:3,   col:'#5ddc6a'}
+  sp:  {name:'Cartuchos',      stack:18,  col:'#ffb070'},
+  rif: {name:'Munição fuzil',  stack:30,  col:'#ffe27a'},
+  mg:  {name:'Munição MG',     stack:50,  col:'#8ff0ff'},
+  med: {name:'Kit médico',     stack:2,   col:'#5ddc6a'}
 };
 const LOOT = [
   {id:'sp',  w:3, q:[6,12]},
   {id:'rif', w:2, q:[10,20]},
-  {id:'mg',  w:3, q:[30,60]},
+  {id:'mg',  w:2, q:[15,30]},
   {id:'med', w:2, q:[1,1]}
 ];
 
@@ -161,28 +161,28 @@ const STAGES = [
       {x:1700,t:'bau'},{x:2120,t:'caixa'},{x:2800,t:'mala'},{x:3060,t:'cofre'},
       {x:3800,t:'bau'},{x:4020,t:'mala'},{x:4450,t:'caixa'},{x:4620,t:'cofre'}
     ],
-    covers: [960,1800,2600,3360,3860,5100],
+    covers: [960,1800,2600,3360,3860,5100,5725],
     decor: [{x:250,spr:'tx_bush',w:72,h:56,col:'#3f7a3a'},{x:1900,spr:'tx_bush',w:72,h:56,col:'#3f7a3a'},
             {x:3250,spr:'tx_bush',w:72,h:56,col:'#3f7a3a'},{x:4250,spr:'tx_bush',w:72,h:56,col:'#3f7a3a'},{x:5500,spr:'tx_bush',w:72,h:56,col:'#3f7a3a'}]
   },
   {
     name: 'RUÍNAS', music: 'fase2', len: 5600,
-    boss: {name:'CORONEL BIGORNA', spr:'boss_coronel', hp:40, fan:1.5, n:7, line:2.6, burst:4, rage:0.7}, bgImg: 'stage2_bg', platImg: 'tx_plat_crate', sky: ['#2a1a3a','#6a3a5a','#c07a5a'],
+    boss: {name:'CORONEL BIGORNA', spr:'boss_coronel', hp:40, fan:1.5, n:7, line:2.8, burst:3, rage:0.77}, bgImg: 'stage2_bg', platImg: 'tx_plat_crate', sky: ['#2a1a3a','#6a3a5a','#c07a5a'],
     floors: [[0,1000],[1120,2100],[2220,3150],[3270,4200],[4320,5600]],
     plats: [
       {x:520,y:380,w:150},{x:1400,y:380,w:140},{x:2300,y:380,w:120},
       {x:2900,y:380,w:160},{x:3700,y:380,w:150},{x:4500,y:380,w:160}
     ],
     spawns: [
-      {x:600,t:'s'},{x:800,t:'s'},{x:1300,t:'h'},{x:1430,t:'t',y:352},{x:1500,t:'s'},
+      {x:600,t:'s'},{x:800,t:'s'},{x:1300,t:'h'},{x:1430,t:'t',y:352},{x:1500,t:'s'},{x:1750,t:'h'},
       {x:1920,t:'s'},{x:2300,t:'s'},{x:2500,t:'t'},{x:2700,t:'h'},{x:2940,t:'t',y:352},
-      {x:3400,t:'s'},{x:3760,t:'t',y:352},{x:4000,t:'h'},{x:4600,t:'s'},{x:5000,t:'h'},{x:5250,t:'s'}
+      {x:3400,t:'s'},{x:3600,t:'s'},{x:3760,t:'t',y:352},{x:4000,t:'h'},{x:4600,t:'s'},{x:5000,t:'h'},{x:5250,t:'s'}
     ],
     conts: [
-      {x:1200,t:'caixa'},{x:1650,t:'bau'},{x:2400,t:'mala'},
-      {x:3090,t:'cofre'},{x:3500,t:'caixa'},{x:4450,t:'cofre'}
+      {x:1200,t:'caixa'},{x:1650,t:'bau'},{x:1800,t:'mala'},{x:2400,t:'mala'},
+      {x:3090,t:'cofre'},{x:3500,t:'caixa'},{x:3880,t:'bau'},{x:4450,t:'cofre'}
     ],
-    covers: [880,1880,2980,4100,4800],
+    covers: [880,1880,2980,4100,4700,4925],
     decor: [{x:300,spr:'dec_ruin_a',w:188,h:150,col:'#5a5566'},{x:1500,spr:'dec_ruin_b',w:204,h:110,col:'#5a5566'},
             {x:2700,spr:'dec_tower',w:140,h:161,col:'#5a5566'},{x:4700,spr:'dec_pole',w:204,h:183,col:'#5a5566'},
             {x:1720,spr:'tx_sign',w:70,h:64,col:'#5a5566'},{x:2050,spr:'tx_ladder',w:44,h:120,col:'#5a5566'}]
@@ -209,9 +209,9 @@ function loadStage(i) {
   LW = STAGE.len;
   FLOORS = STAGE.floors.map(([a, b]) => ({x:a, y:FL, w:b-a}));
   PLATS = STAGE.plats.map(p => ({...p}));
-  SURF = [...FLOORS, ...PLATS];
   SPAWNS = STAGE.spawns; spawnI = 0;
   COVERS = STAGE.covers.map(x => ({x, w:60, y:FL-18, h:18}));
+  SURF = [...FLOORS, ...PLATS, ...COVERS]; // dá para pisar no saco de areia
   decor = STAGE.decor;
   containers = STAGE.conts.map(mkCont);
   enemies = []; bullets = []; ebul = []; pick = []; parts = []; fx = [];
@@ -224,7 +224,7 @@ function loadStage(i) {
   P.h = 36; P.crouch = false; P.dead = false; P.hp = 4; P.hurtT = 0; P.invul = 1.5;
 }
 function startGame() {
-  P = makePlayer(); ammo = [Infinity, 30, 30, 120]; wi = 0;
+  P = makePlayer(); ammo = [Infinity, 20, 30, 40]; wi = 0;
   score = 0; kills = 0;
   loadStage(0); state = 'play';
 }
@@ -299,7 +299,7 @@ function respawn() {
   P.dead = false; P.hp = 4; P.hurtT = 0; P.invul = 2; P.vx = 0; P.vy = 0; P.h = 36; P.crouch = false; P.ground = false;
   P.x = (bossOn && !boss.dead) ? LW - 700 : (P.safeX ?? 120);
   P.y = FL - 120;
-  jumpHeld = false; P.lock = true;
+  jumpHeld = false; P.lock = 1;
 }
 function shootAt(sx, sy, tx, ty, spd, off) {
   const a = Math.atan2(ty - sy, tx - sx) + (off || 0);
@@ -335,9 +335,10 @@ function updPlayer(dt) {
   if (p.invul > 0) p.invul -= dt;
   if (p.hurtT > 0) p.hurtT -= dt;
   p.cd -= dt;
-  // Depois do respawn, só anda quando o jogador soltar as teclas. Evita cair de novo no vão.
-  if (p.lock && !(K.KeyA || K.ArrowLeft || K.KeyD || K.ArrowRight || K.Space || K.KeyK)) p.lock = false;
-  const free = !busy && !p.lock;
+  // Depois do respawn, espera 1 s ou soltar as teclas. Evita cair de novo no vão.
+  if (p.lock > 0) p.lock -= dt;
+  if (p.lock > 0 && !(K.KeyA || K.ArrowLeft || K.KeyD || K.ArrowRight || K.Space || K.KeyK)) p.lock = 0;
+  const free = !busy && !(p.lock > 0);
   const L = free && (K.KeyA || K.ArrowLeft), R = free && (K.KeyD || K.ArrowRight);
   const U = K.KeyW || K.ArrowUp,   D = K.KeyS || K.ArrowDown;
   const J = free && (K.Space || K.KeyK), F = !busy && (K.KeyJ || K.KeyX);
@@ -354,12 +355,14 @@ function updPlayer(dt) {
 
   const ob = p.y + p.h, wasAir = !p.ground, vy0 = p.vy;
   p.vy = Math.min(p.vy + GRAV*dt, 900);
+  const x0 = p.x;
   p.x += p.vx*dt;
   p.x = Math.max(0, Math.min(LW - p.w, p.x));
   if (bossOn && !boss.dead && p.x < LW - 750) p.x = LW - 750;
   for (const c of COVERS) {
     if (p.y + p.h > c.y + 2 && p.y < c.y + c.h && p.x + p.w > c.x && p.x < c.x + c.w) {
-      if (p.vx > 0) p.x = c.x - p.w; else if (p.vx < 0) p.x = c.x + c.w;
+      // Só barra quem vem de fora. Quem já está em cima cai sobre o saco.
+      if (x0 + p.w <= c.x) p.x = c.x - p.w; else if (x0 >= c.x + c.w) p.x = c.x + c.w;
     }
   }
   p.y += p.vy*dt;
@@ -493,7 +496,7 @@ function updMisc(dt) {
   for (const k of pick) {
     if (!k.got && !P.dead && P.x < k.x+14 && P.x+P.w > k.x && P.y < k.y+12 && P.y+P.h > k.y) {
       k.got = true; snd('item');
-      if (k.k === 1) ammo[2] += 12; else ammo[3] += 60;
+      if (k.k === 1) ammo[2] += 12; else ammo[3] += 20;
     }
   }
   pick = pick.filter(k => !k.got);

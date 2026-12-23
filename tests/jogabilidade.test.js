@@ -204,11 +204,11 @@ test('arma vazia: carrega da mochila ou volta ao revólver', async () => {
   assert.deepStrictEqual(r, {semReserva: 0, comReserva: [2, 10], seca: 0});
 });
 
-test('depois do respawn, segurar a tecla não joga o jogador no vão', async () => {
+test('depois do respawn, a tecla segurada espera 1 s', async () => {
   const r = await comJogo(() => {
     startGame(); enemies = []; SPAWNS.length = 0;
     P.safeX = 1040; respawn(); K.KeyD = true;
-    for (let i = 0; i < 240; i++) update(1 / 60);
+    for (let i = 0; i < 55; i++) update(1 / 60);
     const preso = P.x;
     K.KeyD = false; update(1 / 60); K.KeyD = true; update(1 / 60);
     return {preso, anda: P.x > preso};
@@ -286,4 +286,20 @@ test('som: música segue o estado e o jogo roda sem WebAudio', async () => {
       assert.deepStrictEqual(erros, []);
     } finally { await page.close(); }
   }
+});
+
+test('cair sobre o saco de areia não puxa o jogador para trás', async () => {
+  const r = await comJogo(() => [0, 1].map(s => {
+    startGame(); loadStage(s); SPAWNS = []; enemies = [];
+    const saltos = [];
+    for (const c of COVERS) {
+      Object.assign(P, {x: c.x + 20, y: FL - 60, vy: 100, vx: 0, ground: false, invul: 99});
+      bossOn = false; K.KeyD = true;
+      let recuo = 0, pisou = false;
+      for (let i = 0; i < 40; i++) { const x = P.x; update(1 / 60); recuo = Math.max(recuo, x - P.x); pisou ||= P.ground && P.y + P.h === c.y; }
+      if (recuo > 0 || !pisou) saltos.push([c.x, Math.round(recuo), pisou]);
+    }
+    return saltos;
+  }));
+  assert.deepStrictEqual(r, [[], []]);
 });
